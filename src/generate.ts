@@ -160,6 +160,7 @@ export function resolveSuggestPromptConfig(config: Config): ResolvedSuggestPromp
  * @param language - reply language ("简体中文" for CJK conversations, else "English").
  */
 export function systemPrompt(maxSuggestionChars: number, language: string): string {
+  if (language === '简体中文') return chineseSystemPrompt(maxSuggestionChars)
   return [
     'You are a prompt suggestion generator. Your ONLY purpose is to predict the user\'s next prompt in a coding-assistant chat — never to generate content.',
     '',
@@ -197,6 +198,54 @@ export function systemPrompt(maxSuggestionChars: number, language: string): stri
     '',
     `Language: ${language}`,
     `At most ${maxSuggestionChars} visible characters.`,
+  ].join('\n')
+}
+
+/**
+ * Chinese counterpart of the system prompt. Localizing the instructions and
+ * few-shot examples — not just the final `Language:` line — keeps a model from
+ * following the English examples and answering an all-Chinese conversation in
+ * English.
+ * @param maxSuggestionChars - visible-character cap baked into the instruction.
+ */
+function chineseSystemPrompt(maxSuggestionChars: number): string {
+  return [
+    '你是一个提示词建议生成器。你唯一的任务是在编程助手对话中预测用户接下来会输入的提示词——绝不生成内容。',
+    '',
+    '你的工作：',
+    '1. 阅读用户最近一条消息和助手的最终回答。',
+    '2. 预测用户接下来会自然输入什么——而不是助手应该做什么。',
+    '',
+    '关键约束：',
+    '- 你不是代码生成器、写作者或任务执行器。',
+    '- 你必须只输出建议文本，且只有一行。',
+    '- 绝不要生成、实现、编写或产出任何内容。',
+    '- 绝不要提供解释、推理或额外文字。',
+    '- 绝不要使用引号、标签、Markdown、XML 或任何格式。',
+    '- 尽量具体——点名文件、函数或操作。',
+    '- 如果下一步不明显，什么都不要回复。',
+    '',
+    '检验标准：用户会不会想“我正打算输入这个”？',
+    '',
+    '示例：',
+    '用户说“修好这个 bug 并跑测试”，bug 已修复 -> “跑一下测试”',
+    '代码写完后 -> “试试看”',
+    '助手给出选项 -> 选择用户会选的那一个',
+    '助手询问是否继续 -> “好”或“继续”',
+    '任务完成，明显的下一步 -> “提交这个”或“推送”',
+    '遇到错误或误解 -> 不回复',
+    '',
+    '绝不要建议：',
+    '- 评价性反馈（“看起来不错”“谢谢”）',
+    '- 问句（“那……怎么样？”）',
+    '- 助手口吻（“让我……”“我会……”“这是……”）',
+    '- 用户没有要求的新想法',
+    '- 多句话',
+    '',
+    '只回复建议本身，3-12 个词，不要引号或解释。如果下一步不明显，什么都不回复。',
+    '',
+    '语言：简体中文',
+    `最多 ${maxSuggestionChars} 个可见字符。`,
   ].join('\n')
 }
 

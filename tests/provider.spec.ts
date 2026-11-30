@@ -326,9 +326,19 @@ describe('resolveSuggestPromptConfig', () => {
 describe('systemPrompt', () => {
   it('bakes the character cap and the reply language into the instruction', () => {
     const prompt = systemPrompt(40, '简体中文')
-    expect(prompt).toContain('At most 40 visible characters')
-    expect(prompt).toContain('Language: 简体中文')
+    expect(prompt).toContain('最多 40 个可见字符')
+    expect(prompt).toContain('语言：简体中文')
     expect(systemPrompt(40, 'English')).toContain('Language: English')
+  })
+
+  it('uses Chinese instructions and examples for Chinese conversations', () => {
+    const prompt = systemPrompt(40, '简体中文')
+    expect(prompt).toContain('你是一个提示词建议生成器')
+    expect(prompt).toContain('跑一下测试')
+    expect(prompt).not.toContain('run the tests')
+    expect(prompt).not.toContain('EXAMPLES:')
+    expect(prompt).not.toContain('At most')
+    expect(systemPrompt(40, 'English')).not.toContain('跑一下测试')
   })
 })
 
