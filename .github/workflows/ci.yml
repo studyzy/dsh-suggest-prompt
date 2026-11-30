@@ -76,6 +76,14 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     continue-on-error: true
+    # Fork PRs cannot read the environment secret, so skip the lane entirely
+    # instead of failing the guard below. Same-repo branches keep the fail-loud
+    # behavior; never switch this to pull_request_target, which would expose the
+    # secret to untrusted PR code.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]')
     # Reads the DEEPSEEK_API_KEY secret stored under this GitHub Environment.
     # (The secret lives in the `DEEPSEEK_API_KEY` environment, not at repo
     # scope, so the job must opt into that environment to see it.)
