@@ -223,6 +223,7 @@ function chineseSystemPrompt(maxSuggestionChars: number): string {
     '- 绝不要提供解释、推理或额外文字。',
     '- 绝不要使用引号、标签、Markdown、XML 或任何格式。',
     '- 尽量具体——点名文件、函数或操作。',
+    '- 即使上下文或回答里包含英文代码、日志、文件名，也只输出简体中文。',
     '- 如果下一步不明显，什么都不要回复。',
     '',
     '检验标准：用户会不会想“我正打算输入这个”？',
@@ -249,13 +250,28 @@ function chineseSystemPrompt(maxSuggestionChars: number): string {
   ].join('\n')
 }
 
-/** Pick the reply language to match the user's last prompt (CJK → 简体中文). */
-export function suggestionLanguage(pairs: readonly TranscriptPair[]): string {
-  for (const pair of [...pairs].reverse()) {
-    if (pair.role !== 'user') continue
-    return hasCJK(pair.text) ? '简体中文' : 'English'
-  }
-  return 'English'
+/**
+ * Pick the reply language for the suggestion. The newest user message decides
+ * when it carries CJK text; when it does not (a short English command like
+ * "ok" or "run it", a pasted log, a path), the recent history breaks the tie so
+ * one non-CJK message does not flip an otherwise all-Chinese conversation to
+ * English. Two or more CJK user messages among the last four keep Chinese.
+ * @param pairs - the window passed to the model (newest last).
+ * @param history - older retained user/assistant pairs, oldest first, used only
+ *   to judge the conversation language when the window is all non-CJK.
+ * @returns "简体中文" for a Chinese conversation, otherwise "English".
+ */
+export function suggestionLanguage(
+  pairs: readonly TranscriptPair[],
+  history: readonly TranscriptPair[] = [],
+): string {
+  const users = [...history, ...pairs].filter(pair => pair.role === 'user')
+  if (users.length === 0) return 'English'
+  const latest = users[users.length - 1]
+  if (latest !== undefined && hasCJK(latest.text)) return '简体中文'
+  const recent = users.slice(-4)
+  const cjkCount = recent.filter(user => hasCJK(user.text)).length
+  return cjkCount >= 2 ? '简体中文' : 'English'
 }
 
 /** Frame the kept pairs as labelled blocks so the model reads them as context. */
@@ -426,7 +442,10 @@ export async function generateSuggestion(
     throw new Error('suggest-prompt: session has no model-visible transcript to suggest from')
   }
   const route = routeOf(session, config)
-  const language = suggestionLanguage(transcript.pairs)
+  const language = suggestionLanguage(
+    transcript.pairs,
+    transcriptState.entries.map(entry => ({ role: entry.role, text: entry.text })),
+  )
   const system = systemPrompt(config.maxSuggestionChars, language)
   const framed = frameTranscript(transcript.pairs)
   const inputBytes = Buffer.byteLength(framed, 'utf8')

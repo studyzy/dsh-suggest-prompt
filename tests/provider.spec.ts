@@ -354,6 +354,25 @@ describe('suggestionLanguage', () => {
     ])).toBe('English')
     expect(suggestionLanguage([{ role: 'assistant', text: 'hello' }])).toBe('English')
   })
+
+  it('keeps Chinese when a short non-CJK message follows a Chinese history', () => {
+    const history = [
+      { role: 'user' as const, text: '帮我把这个接口改一下' },
+      { role: 'assistant' as const, text: '好了' },
+      { role: 'user' as const, text: '再跑一下测试' },
+      { role: 'assistant' as const, text: '通过了' },
+    ]
+    expect(suggestionLanguage([{ role: 'user', text: 'ok' }], history)).toBe('简体中文')
+    expect(suggestionLanguage([{ role: 'user', text: 'run it' }], history)).toBe('简体中文')
+  })
+
+  it('switches to English once the recent user messages are no longer Chinese', () => {
+    const history = [
+      { role: 'user' as const, text: '旧的中文提问' },
+      { role: 'assistant' as const, text: '旧的中文回答' },
+    ]
+    expect(suggestionLanguage([{ role: 'user', text: 'now write tests' }], history)).toBe('English')
+  })
 })
 
 describe('buildTranscript', () => {
