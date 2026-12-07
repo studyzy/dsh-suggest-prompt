@@ -326,9 +326,19 @@ describe('resolveSuggestPromptConfig', () => {
 describe('systemPrompt', () => {
   it('bakes the character cap and the reply language into the instruction', () => {
     const prompt = systemPrompt(40, '简体中文')
-    expect(prompt).toContain('At most 40 visible characters')
-    expect(prompt).toContain('Language: 简体中文')
+    expect(prompt).toContain('最多 40 个可见字符')
+    expect(prompt).toContain('语言：简体中文')
     expect(systemPrompt(40, 'English')).toContain('Language: English')
+  })
+
+  it('uses Chinese instructions and examples for Chinese conversations', () => {
+    const prompt = systemPrompt(40, '简体中文')
+    expect(prompt).toContain('你是一个提示词建议生成器')
+    expect(prompt).toContain('跑一下测试')
+    expect(prompt).not.toContain('run the tests')
+    expect(prompt).not.toContain('EXAMPLES:')
+    expect(prompt).not.toContain('At most')
+    expect(systemPrompt(40, 'English')).not.toContain('跑一下测试')
   })
 })
 
@@ -343,6 +353,25 @@ describe('suggestionLanguage', () => {
       { role: 'assistant', text: 'done' },
     ])).toBe('English')
     expect(suggestionLanguage([{ role: 'assistant', text: 'hello' }])).toBe('English')
+  })
+
+  it('keeps Chinese when a short non-CJK message follows a Chinese history', () => {
+    const history = [
+      { role: 'user' as const, text: '帮我把这个接口改一下' },
+      { role: 'assistant' as const, text: '好了' },
+      { role: 'user' as const, text: '再跑一下测试' },
+      { role: 'assistant' as const, text: '通过了' },
+    ]
+    expect(suggestionLanguage([{ role: 'user', text: 'ok' }], history)).toBe('简体中文')
+    expect(suggestionLanguage([{ role: 'user', text: 'run it' }], history)).toBe('简体中文')
+  })
+
+  it('switches to English once the recent user messages are no longer Chinese', () => {
+    const history = [
+      { role: 'user' as const, text: '旧的中文提问' },
+      { role: 'assistant' as const, text: '旧的中文回答' },
+    ]
+    expect(suggestionLanguage([{ role: 'user', text: 'now write tests' }], history)).toBe('English')
   })
 })
 

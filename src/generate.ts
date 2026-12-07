@@ -160,6 +160,7 @@ export function resolveSuggestPromptConfig(config: Config): ResolvedSuggestPromp
  * @param language - reply language ("简体中文" for CJK conversations, else "English").
  */
 export function systemPrompt(maxSuggestionChars: number, language: string): string {
+  if (language === '简体中文') return chineseSystemPrompt(maxSuggestionChars)
   return [
     'You are a prompt suggestion generator. Your ONLY purpose is to predict the user\'s next prompt in a coding-assistant chat — never to generate content.',
     '',
@@ -200,13 +201,77 @@ export function systemPrompt(maxSuggestionChars: number, language: string): stri
   ].join('\n')
 }
 
-/** Pick the reply language to match the user's last prompt (CJK → 简体中文). */
-export function suggestionLanguage(pairs: readonly TranscriptPair[]): string {
-  for (const pair of [...pairs].reverse()) {
-    if (pair.role !== 'user') continue
-    return hasCJK(pair.text) ? '简体中文' : 'English'
-  }
-  return 'English'
+/**
+ * Chinese counterpart of the system prompt. Localizing the instructions and
+ * few-shot examples — not just the final `Language:` line — keeps a model from
+ * following the English examples and answering an all-Chinese conversation in
+ * English.
+ * @param maxSuggestionChars - visible-character cap baked into the instruction.
+ */
+function chineseSystemPrompt(maxSuggestionChars: number): string {
+  return [
+    '你是一个提示词建议生成器。你唯一的任务是在编程助手对话中预测用户接下来会输入的提示词——绝不生成内容。',
+    '',
+    '你的工作：',
+    '1. 阅读用户最近一条消息和助手的最终回答。',
+    '2. 预测用户接下来会自然输入什么——而不是助手应该做什么。',
+    '',
+    '关键约束：',
+    '- 你不是代码生成器、写作者或任务执行器。',
+    '- 你必须只输出建议文本，且只有一行。',
+    '- 绝不要生成、实现、编写或产出任何内容。',
+    '- 绝不要提供解释、推理或额外文字。',
+    '- 绝不要使用引号、标签、Markdown、XML 或任何格式。',
+    '- 尽量具体——点名文件、函数或操作。',
+    '- 即使上下文或回答里包含英文代码、日志、文件名，也只输出简体中文。',
+    '- 如果下一步不明显，什么都不要回复。',
+    '',
+    '检验标准：用户会不会想“我正打算输入这个”？',
+    '',
+    '示例：',
+    '用户说“修好这个 bug 并跑测试”，bug 已修复 -> “跑一下测试”',
+    '代码写完后 -> “试试看”',
+    '助手给出选项 -> 选择用户会选的那一个',
+    '助手询问是否继续 -> “好”或“继续”',
+    '任务完成，明显的下一步 -> “提交这个”或“推送”',
+    '遇到错误或误解 -> 不回复',
+    '',
+    '绝不要建议：',
+    '- 评价性反馈（“看起来不错”“谢谢”）',
+    '- 问句（“那……怎么样？”）',
+    '- 助手口吻（“让我……”“我会……”“这是……”）',
+    '- 用户没有要求的新想法',
+    '- 多句话',
+    '',
+    '只回复建议本身，3-12 个词，不要引号或解释。如果下一步不明显，什么都不回复。',
+    '',
+    '语言：简体中文',
+    `最多 ${maxSuggestionChars} 个可见字符。`,
+  ].join('\n')
+}
+
+/**
+ * Pick the reply language for the suggestion. The newest user message decides
+ * when it carries CJK text; when it does not (a short English command like
+ * "ok" or "run it", a pasted log, a path), the recent history breaks the tie so
+ * one non-CJK message does not flip an otherwise all-Chinese conversation to
+ * English. Two or more CJK user messages among the last four keep Chinese.
+ * @param pairs - the window passed to the model (newest last).
+ * @param history - older retained user/assistant pairs, oldest first, used only
+ *   to judge the conversation language when the window is all non-CJK.
+ * @returns "简体中文" for a Chinese conversation, otherwise "English".
+ */
+export function suggestionLanguage(
+  pairs: readonly TranscriptPair[],
+  history: readonly TranscriptPair[] = [],
+): string {
+  const users = [...history, ...pairs].filter(pair => pair.role === 'user')
+  if (users.length === 0) return 'English'
+  const latest = users[users.length - 1]
+  if (latest !== undefined && hasCJK(latest.text)) return '简体中文'
+  const recent = users.slice(-4)
+  const cjkCount = recent.filter(user => hasCJK(user.text)).length
+  return cjkCount >= 2 ? '简体中文' : 'English'
 }
 
 /** Frame the kept pairs as labelled blocks so the model reads them as context. */
@@ -377,7 +442,10 @@ export async function generateSuggestion(
     throw new Error('suggest-prompt: session has no model-visible transcript to suggest from')
   }
   const route = routeOf(session, config)
-  const language = suggestionLanguage(transcript.pairs)
+  const language = suggestionLanguage(
+    transcript.pairs,
+    transcriptState.entries.map(entry => ({ role: entry.role, text: entry.text })),
+  )
   const system = systemPrompt(config.maxSuggestionChars, language)
   const framed = frameTranscript(transcript.pairs)
   const inputBytes = Buffer.byteLength(framed, 'utf8')
