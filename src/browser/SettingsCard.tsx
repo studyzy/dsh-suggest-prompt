@@ -48,12 +48,12 @@ export interface PluginConfigViewProps {
 /** Props the renderer binds for the suggest-prompt card. */
 export type SettingsCardProps =
   PluginConfigViewProps
-  // Both seats are root-scoped list/keyed slots with no owner props, so the
-  // standard-kit share is empty here. Named via `settings.plugins.tab` — the
-  // root-scoped, owner-less entry the settings domain base still publishes —
-  // rather than via one of the two seats: `PropsRuntime` is invariant in its
-  // key, so a type naming a single seat could not describe both.
-  & PropsRuntime<'settings.plugins.tab'>
+  // One component fills the Plugins page's `plugins.item` card and the dsh 0.3
+  // `settings.section` page (the seat that replaced `settings.plugins.tab`, and
+  // the one a package's bundle row links to). `PropsRuntime` is invariant in its
+  // key, so the two seats are a union rather than a wider single seat: every
+  // seat's composed props have to satisfy one member of it.
+  & (PropsRuntime<'settings.section'> | PropsRuntime<'plugins.item'>)
   & PropsLocale<'suggest-prompt.settings'>
   & InjectFace<SuggestPromptCardFace>
 
