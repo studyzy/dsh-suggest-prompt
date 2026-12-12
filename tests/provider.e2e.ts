@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import * as suggestPromptPlugin from '@studyzy/dsh-suggest-prompt'
 import { createFakeDomain } from './storage.ts'
 import type { FakeStorageDomain } from './storage.ts'
+import { TestSessionProjections, TestSessionStore } from './session.ts'
 
 const contexts: Context[] = []
 const domains: FakeStorageDomain[] = []
@@ -27,8 +27,8 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('suggest-prompt with real DeepSee
     contexts.push(ctx)
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(LlmDeepSeek, { thinking: 'disabled' })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(TestSessionStore)
+    await ctx.plugin(TestSessionProjections)
     await ctx.// The RPC channel registers itself as an HTTP route through `webServer`
     await ctx.// (`connection.rpc.handle` calls `owner.webServer.register`), so the plugin
     await ctx.// injects it and every mount must provide it.
