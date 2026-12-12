@@ -99,6 +99,19 @@ const PLUGINS_ITEM = 'plugins.item'
  */
 const BUNDLE_CONFIG = 'plugins.bundle.config'
 
+/**
+ * The dsh 0.3 seat for this plugin's configuration page.
+ *
+ * dsh 0.3 replaced the Plugins page's `plugins.item` / `plugins.bundle.config`
+ * pair with one settings section per package: a `settings.section` entry is
+ * rendered as a page in the Settings panel *and* on the Plugins page's bundle
+ * row, so the same registration covers both surfaces the old two seats split
+ * between them. Registered alongside the legacy seats so one build serves both
+ * hosts: a host that never declares a slot never runs its inject callback, so
+ * the unmatched pair stays inert instead of failing.
+ */
+const SETTINGS_SECTION = 'settings.section'
+
 /** Registration order of the official-plugins card among the contributed cards. */
 const ITEM_ORDER = 30
 
@@ -194,6 +207,19 @@ export function apply(ctx: ClientContext): void {
     settingsCtx.slots.inject(BUNDLE_CONFIG, () => settingsCtx.slots.register({
       name: BUNDLE_CONFIG,
       key: PACKAGE_NAME,
+      locale: NS,
+      inject: () => face,
+    }, SettingsCard))
+
+    // dsh 0.3: the Plugins page no longer declares the two seats above; a
+    // package's bundle row shows its `settings.section` entry instead, and that
+    // same entry is the page the Settings panel lists. Registered with the same
+    // face so an edit staged on either surface is the one thing both show.
+    settingsCtx.slots.inject(SETTINGS_SECTION, () => settingsCtx.slots.register({
+      name: SETTINGS_SECTION,
+      id: SUGGEST_PROMPT_NS,
+      order: ITEM_ORDER,
+      label: () => t('title'),
       locale: NS,
       inject: () => face,
     }, SettingsCard))

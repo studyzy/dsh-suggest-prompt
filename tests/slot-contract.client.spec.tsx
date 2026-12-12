@@ -27,7 +27,13 @@
  */
 // @vitest-environment jsdom
 
-import { SlotCore, resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+// `dsh 0.3` split the package: the bare specifier is now the host-side
+// `immediately` Client row (an empty `apply`), the browser entry is the
+// module-table bundle under `./client`, and the pure registry lives in the
+// shipped `src`. Import the source module so jsdom gets the same real
+// `SlotCore` this suite has always exercised, without needing
+// `window.__ModuleLoader__`.
+import { SlotCore, resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/src/client/index.ts'
 import { describe, expect, it, vi } from 'vitest'
 
 // The store engine arrives through the browser module table; jsdom has no

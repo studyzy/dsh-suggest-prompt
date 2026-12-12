@@ -14,8 +14,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LlmRuntime, { createAssistantMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, Message, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import * as suggestPromptPlugin from '@studyzy/dsh-suggest-prompt'
 import type { Config } from '@studyzy/dsh-suggest-prompt'
@@ -33,6 +33,7 @@ import type { SuggestPromptSuggestion, SuggestPromptTranscriptState } from '../s
 import { applyTranscriptProjection, EMPTY_TRANSCRIPT_STATE } from '../src/transcript.ts'
 import { createFakeDomain, installFakeStorage } from './storage.ts'
 import type { FakeStorageDomain } from './storage.ts'
+import { TestSessionProjections, TestSessionStore, createTestSession } from './session.ts'
 
 const CONFIG = {
   maxInputBytes: 1000,
@@ -171,8 +172,8 @@ interface Bench {
 async function bench(config: Config = CONFIG): Promise<Bench> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(TestSessionStore)
+  await ctx.plugin(TestSessionProjections)
   const routes = new FetchRouteStandin()
   ctx.provide('connection', { fetch: routes } as never)
   const domain = createFakeDomain()
@@ -348,20 +349,20 @@ describe('suggestionLanguage', () => {
 
 describe('buildTranscript', () => {
   it('returns undefined without a completed turn', () => {
-    const session = Session.create(SessionId('no-turn'))
+    const session = createTestSession('no-turn')
     session.append('turn/start', { turn: 1 })
     expect(transcriptOf(session, 3, 500)).toBeUndefined()
   })
 
   it('returns undefined without model-visible messages', () => {
-    const session = Session.create(SessionId('no-messages'))
+    const session = createTestSession('no-messages')
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     expect(transcriptOf(session, 3, 500)).toBeUndefined()
   })
 
   it('keeps only the newest maxRecentTurns and reports source seqs and base seq', () => {
-    const session = Session.create(SessionId('recent-turns'))
+    const session = createTestSession('recent-turns')
     appendTurn(session, 1, '旧问题', '旧回答')
     appendTurn(session, 2, '新问题', '新回答')
     const transcript = transcriptOf(session, 1, 500)!
@@ -371,7 +372,7 @@ describe('buildTranscript', () => {
   })
 
   it('trims the tail to the character budget but always keeps the newest pair', () => {
-    const session = Session.create(SessionId('char-budget'))
+    const session = createTestSession('char-budget')
     appendTurn(session, 1, '旧问题', '旧回答')
     appendTurn(session, 2, '新', '新')
     const transcript = transcriptOf(session, 3, 4)!
@@ -380,7 +381,7 @@ describe('buildTranscript', () => {
   })
 
   it('skips text-less messages and tolerates a missing turn/start boundary', () => {
-    const session = Session.create(SessionId('no-text'))
+    const session = createTestSession('no-text')
     session.append('user/message', userMessage('有文本'), { surfaceOp: 'append' })
     session.append('assistant/message', {
       turn: 1, step: 1,
@@ -407,7 +408,7 @@ describe('buildTranscript', () => {
     // catalog as user/message events (source.kind 'agent-instructions' /
     // 'plugin' / 'skill-catalog'). These can be huge; counting them would blow
     // maxInputBytes on a fresh session's first turn and suppress suggestions.
-    const session = Session.create(SessionId('injected-context'))
+    const session = createTestSession('injected-context')
     session.append('turn/start', { turn: 1 })
     // A huge injected context first (would dominate the transcript if kept).
     session.append('user/message', createUserMessage({
@@ -989,7 +990,7 @@ describe('generateSuggestion direct boundary', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     contexts.push(ctx)
-    const session = Session.create(SessionId('pre-aborted'))
+    const session = createTestSession('pre-aborted')
     appendTurn(session, 1, '问题', '回答')
     const signal = new AbortController()
     signal.abort()
@@ -1007,7 +1008,7 @@ describe('generateSuggestion direct boundary', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     contexts.push(ctx)
-    const session = Session.create(SessionId('no-transcript'))
+    const session = createTestSession('no-transcript')
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     await expect(generateSuggestion(
@@ -1024,7 +1025,7 @@ describe('generateSuggestion direct boundary', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     contexts.push(ctx)
-    const session = Session.create(SessionId('byte-bound'))
+    const session = createTestSession('byte-bound')
     appendTurn(session, 1, '问题', '回答')
     await expect(generateSuggestion(
       ctx,
@@ -1046,7 +1047,7 @@ describe('generateSuggestion direct boundary', () => {
       block: { type: 'tool-call', index: 0, id: 't-1' as never, name: 'x', arguments: {} },
     }, { type: 'finish', reason: { kind: 'stop' } }] as unknown as StreamChunk[])
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('tool-call'))
+    const session = createTestSession('tool-call')
     appendTurn(session, 1, '问题', '回答')
     await expect(generateSuggestion(
       ctx,
@@ -1071,7 +1072,7 @@ describe('generateSuggestion direct boundary', () => {
       contexts.push(ctx)
       const adapter = new ImmediateAdapter('x', tail)
       ctx.llm.registerAdapter(['main'], adapter)
-      const session = Session.create(SessionId('finish-case'))
+      const session = createTestSession('finish-case')
       appendTurn(session, 1, '问题', '回答')
       await expect(generateSuggestion(
         ctx,
@@ -1090,7 +1091,7 @@ describe('generateSuggestion direct boundary', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('\u001b[31m\u001b[0m')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('empty-output'))
+    const session = createTestSession('empty-output')
     appendTurn(session, 1, '问题', '回答')
     const result = await generateSuggestion(
       ctx,
@@ -1113,7 +1114,7 @@ describe('generateSuggestion direct boundary', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('run the tests')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('pure-generation'))
+    const session = createTestSession('pure-generation')
     appendTurn(session, 1, '问题', '回答')
     const before = session.snapshotEvents().length
     const result = await generateSuggestion(
@@ -1134,7 +1135,7 @@ describe('generateSuggestion direct boundary', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('run the tests')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('default-accept-key'))
+    const session = createTestSession('default-accept-key')
     appendTurn(session, 1, '问题', '回答')
     const result = await generateSuggestion(
       ctx,
@@ -1153,7 +1154,7 @@ describe('generateSuggestion direct boundary', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('run the tests')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('direct-default-turns'))
+    const session = createTestSession('direct-default-turns')
     appendTurn(session, 1, '旧问题', '旧回答')
     appendTurn(session, 2, '新问题', '新回答')
     const result = await generateSuggestion(
@@ -1185,7 +1186,7 @@ describe('thinking-model suggestions', () => {
     const warn = vi.spyOn(ctx.logger, 'warn')
     const adapter = new ThinkingAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('thinking-retry'))
+    const session = createTestSession('thinking-retry')
     appendTurn(session, 1, '问题', '回答')
 
     const result = await generateSuggestion(
@@ -1210,7 +1211,7 @@ describe('thinking-model suggestions', () => {
     const warn = vi.spyOn(ctx.logger, 'warn')
     const adapter = new ImmediateAdapter('')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('genuine-silence'))
+    const session = createTestSession('genuine-silence')
     appendTurn(session, 1, '问题', '回答')
 
     const result = await generateSuggestion(
@@ -1237,7 +1238,7 @@ describe('thinking-model suggestions', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('run the tests')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('unsupported-effort'))
+    const session = createTestSession('unsupported-effort')
     appendTurn(session, 1, '问题', '回答')
 
     const result = await generateSuggestion(
@@ -1260,7 +1261,7 @@ describe('thinking-model suggestions', () => {
     const warn = vi.spyOn(ctx.logger, 'warn')
     const adapter = new ThinkingAdapter(null)
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('thinking-stuck'))
+    const session = createTestSession('thinking-stuck')
     appendTurn(session, 1, '问题', '回答')
 
     await expect(generateSuggestion(

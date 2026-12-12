@@ -13,9 +13,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createAssistantMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
+import { TestSessionProjections, TestSessionStore } from './session.ts'
 import { apply as applyPlugin, Config as PluginConfig, inject as PLUGIN_INJECT } from '../src/index.ts'
 import {
   readSuggestion,
@@ -183,8 +183,8 @@ async function mount(reply = 'run the focused suite', seed?: Record<string, unkn
 
   const adapter = new FixedAdapter(reply)
   await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(TestSessionStore)
+  await ctx.plugin(TestSessionProjections)
   ctx.llm.registerAdapter(['main'], adapter)
   // Mount through ctx.plugin so activation (including the scoped
   // `ctx.inject(['sessionProjections'], …)` body) is awaited before the test

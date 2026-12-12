@@ -8,12 +8,12 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import LlmRuntime, { createAssistantMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import * as suggestPromptPlugin from '@studyzy/dsh-suggest-prompt'
 import { Config } from '@studyzy/dsh-suggest-prompt'
 import { createFakeDomain, installFakeStorage } from './storage.ts'
 import type { FakeStorageDomain } from './storage.ts'
+import { TestSessionProjections, TestSessionStore } from './session.ts'
 
 /**
  * Mirror the host's `volatileForm()` projection: walk a schema and report the
@@ -81,7 +81,7 @@ async function loadComposition(): Promise<Context> {
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
     "- name: '@deepseek-ai/dsh-llm'",
-    "- name: '@deepseek-ai/dsh-session'",
+    "- name: '@deepseek-ai/dsh-session-store'",
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@studyzy/dsh-suggest-prompt'",
     '  config:',
@@ -104,10 +104,15 @@ async function loadComposition(): Promise<Context> {
   context.provide('connection', { fetch: routeStandin } as never)
   await context.plugin(Loader)
   context.loader.builtins.include = Include
+  // `dsh 0.3` serves `sessions` and `sessionProjections` from
+  // `@deepseek-ai/dsh-session-store` / `@deepseek-ai/dsh-session-projection`;
+  // the two doubles below keep the composition test off the host profile
+  // (see `tests/session.ts`). The loader resolves every specifier through this
+  // map, so the entries only have to be named as a real profile names them.
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-llm', LlmRuntime],
-    ['@deepseek-ai/dsh-session', SessionStore],
-    ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
+    ['@deepseek-ai/dsh-session-store', TestSessionStore],
+    ['@deepseek-ai/dsh-session-projection', TestSessionProjections],
     ['@studyzy/dsh-suggest-prompt', suggestPromptPlugin],
   ])
   context.loader.internal = {
