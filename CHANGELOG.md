@@ -10,6 +10,35 @@ version it targets.
 
 ## [Unreleased]
 
+### Changed
+
+- **Rebuilt against `dsh` 0.3.0-rc.1; `0.2.x` hosts are no longer supported.**
+  The peer range is now `>=0.3.0-rc.1 <0.4.0` (hosts still on `0.2.2-rc.5`
+  should stay on `1.3.0`), and `pnpm.overrides` pins the whole development
+  dependency set to `0.3.0-rc.1`.
+- **`@deepseek-ai/cordis` moved to `~4.2.0` (and schemastery to `^3.20.0`).**
+  `0.3`'s Typert layer resolves ancestors through the `Context.root` static that
+  cordis 4.2 added; on 4.1 that lookup is `ctx[undefined]`, so every
+  Typert-backed service constructor threw
+  `cannot get property "undefined" without inject`. The unit lane carries its own
+  session doubles (`tests/session.ts`) because `0.3` moved the concrete
+  `Session`/`SessionStore` into `@deepseek-ai/dsh-session-store`, a package the
+  host profile owns rather than the plugin.
+- **`deriveEventMessage` is imported from the `@deepseek-ai/dsh-session` root.**
+  `0.3` dropped the `./surface` subpath entirely, so
+  `import { deriveEventMessage } from '@deepseek-ai/dsh-session/surface'`
+  failed at load with `ERR_PACKAGE_PATH_NOT_EXPORTED`. The root entry exports
+  the same function on both `0.2.2-rc.5` and `0.3`, so the fold in
+  `src/transcript.ts` is otherwise unchanged.
+- **The settings card also registers on the `settings.section` slot.** `0.3`
+  replaced the Plugins-page tab slot (`settings.plugins.tab`) with a list-based
+  `settings.section` addressed by nav id, so the plugin now contributes a
+  `suggest-prompt` section there. The `0.2`-era `plugins.item` and
+  `plugins.bundle.config` registrations stay: a slot a host never declares
+  simply never fires its inject callback, so one build still serves both
+  generations. `SettingsCard` accepts the union of the `settings.section` and
+  `plugins.item` slot props.
+
 ### Fixed
 
 - **The ghost suggestion no longer paints over the composer's attachments row.**

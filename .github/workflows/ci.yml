@@ -121,7 +121,7 @@ jobs:
       # to publish that day. Bump this together with `engines.node` and the
       # `@deepseek-ai/dsh-*` peer range in package.json.
       - name: Install dsh
-        run: npm i -g @deepseek-ai/dsh@0.2.2-rc.5
+        run: npm i -g @deepseek-ai/dsh@0.3.0-rc.1
 
       - name: Install Playwright browser
         run: pnpm exec playwright install --with-deps chromium
