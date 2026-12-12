@@ -18,8 +18,7 @@
  * @module @studyzy/dsh-suggest-prompt/transcript
  */
 
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { deriveEventMessage } from '@deepseek-ai/dsh-session/surface'
+import { deriveEventMessage, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import type { SuggestPromptTranscriptEntry, SuggestPromptTranscriptState } from './types.ts'
 import { redactSecrets } from './sanitize.ts'
