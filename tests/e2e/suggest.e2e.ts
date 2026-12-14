@@ -29,7 +29,7 @@
  * Excluded from the default `pnpm test` via vitest.e2e.config.ts.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -188,7 +188,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('suggest-prompt browser e2e (real
       // Failure evidence: a screenshot + page-state JSON, plus the frontend's
       // own errors and the host's stdout/stderr — together they distinguish a
       // crashed React tree, a generation error, and a silently skipped turn.
-      saveFailureShot(page, 'suggest-e2e').catch((error: unknown) => {
+      await saveFailureShot(page, 'suggest-e2e').catch((error: unknown) => {
         console.error(`--- saveFailureShot failed: ${String(error)} ---`)
       })
       console.error(`--- browser console errors (${consoleErrors.length}) ---`)
@@ -197,6 +197,35 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('suggest-prompt browser e2e (real
       for (const line of pageErrors) console.error(line)
       const hostLog = webLog.join('').split('\n').filter(Boolean)
       console.error(`--- dsh web log tail (${hostLog.length} lines) ---\n${hostLog.slice(-80).join('\n')}`)
+      // Split the generation half from the browser half: a stored record with
+      // no ghost means the overlay/poll path; no record means the auxiliary
+      // call or its config never landed.
+      const storeDir = join(home, 'storages', 'suggest_prompt', 'sessions')
+      try {
+        const files = readdirSync(storeDir)
+        console.error(`--- suggestion store (${files.length} records) ---`)
+        for (const file of files) {
+          const record = readFileSync(join(storeDir, file), 'utf8')
+          console.error(file, record)
+          const served = await page.evaluate(async (id) => {
+            const response = await fetch('/api/suggest-prompt', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ sessionId: id }),
+            })
+            return `${response.status} ${await response.text()}`
+          }, file.replace(/\.json$/, ''))
+          console.error(`--- read route for ${file}: ${served}`)
+        }
+      } catch (error) {
+        console.error(`--- no suggestion store: ${String(error)} ---`)
+      }
+      try {
+        const patch = readFileSync(join(home, 'profiles', 'web', 'cordis.patch.yml'), 'utf8').split('\n')
+        const at = patch.findIndex(line => line.includes('@studyzy/dsh-suggest-prompt'))
+        console.error(`--- configured entry ---\n${patch.slice(at, at + 16).join('\n')}`)
+      } catch (error) {
+        console.error(`--- no profile patch: ${String(error)} ---`)
+      }
     })
     const apiKey = process.env.DEEPSEEK_API_KEY as string
 
