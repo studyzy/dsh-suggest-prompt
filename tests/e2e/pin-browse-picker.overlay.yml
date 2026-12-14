@@ -1,11 +1,11 @@
-# Loader overlay for the browser e2e (`dsh web --patch`): pin the in-browser
-# directory picker. The shipped row is `-auto`, which resolves to the native
-# OS chooser on a loopback bind — an interaction a Playwright page cannot
-# drive. The disable+insert pair mirrors apps/web/tests/scaffold.ts.
-- id: directory-picker
-  disabled: true
-- insert:
-    - id: directory-picker-browse
-      name: '@deepseek-ai/dsh-host-directory-picker-browse'
-    - id: ui-directory-picker-browse
-      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'
+# Loader overlay for the browser e2e (`dsh web --patch`): make the shipped
+# adaptive directory picker resolve the in-browser dialog. `dsh >= 0.3` mounts
+# `@deepseek-ai/dsh-host-directory-picker-auto`, which selects the native OS
+# chooser on a loopback bind with a local display — an interaction a Playwright
+# page cannot drive — and selects `browse` whenever the deployment trusts a
+# non-loopback authority. The test-only trusted host appended below is never a
+# real browser origin; loopback pages keep their normal trust path. Mirrors
+# apps/web/tests/pin-browse-picker.overlay.yml in the harness checkout.
+- id: connection
+  config:
+    trustedHosts: !!js ctx.webStartup.trustedHosts.concat(['directory-picker.preview.invalid'])

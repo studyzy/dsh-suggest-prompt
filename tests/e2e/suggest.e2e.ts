@@ -146,8 +146,9 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('suggest-prompt browser e2e (real
     delete spawnEnv.DEEPSEEK_API_KEY
     child = spawn('dsh', [
       'web',
-      // The shipped `directory-picker` row is `-auto` → native OS chooser,
-      // which a Playwright page cannot drive. Pin the in-browser browse
+      // The shipped `directory-picker` row is `-auto` → native OS chooser on
+      // a loopback bind, which a Playwright page cannot drive. The overlay
+      // appends a test-only trusted host so it resolves the in-browser browse
       // picker (mirrors harness apps/web/tests/pin-browse-picker.overlay.yml).
       // `--patch` must lead the web-app flags: the launcher consumes it only
       // before the first positional/unknown option (enablePositionalOptions).
