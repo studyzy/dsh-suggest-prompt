@@ -11,11 +11,10 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createAssistantMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import { apply as applyPlugin, Config as PluginConfig, inject as PLUGIN_INJECT } from '../src/index.ts'
 import {
   readSuggestion,
@@ -26,7 +25,7 @@ import {
   SUGGEST_DOMAIN_NAME,
 } from '../src/records.ts'
 import { SUGGEST_ROUTE_METHOD, SUGGEST_ROUTE_PATH } from '../src/rpc-contract.ts'
-import { createFakeDomain, installFakeStorage } from './storage.ts'
+import { createBenchSession, createFakeDomain, installFakeStorage, mountSessionBench } from './storage.ts'
 import type { FakeStorageDomain } from './storage.ts'
 
 const SUGGESTION = {
@@ -182,9 +181,7 @@ async function mount(reply = 'run the focused suite', seed?: Record<string, unkn
   } as never)
 
   const adapter = new FixedAdapter(reply)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
+  await mountSessionBench(ctx)
   ctx.llm.registerAdapter(['main'], adapter)
   // Mount through ctx.plugin so activation (including the scoped
   // `ctx.inject(['sessionProjections'], …)` body) is awaited before the test
@@ -228,8 +225,8 @@ async function mount(reply = 'run the focused suite', seed?: Record<string, unkn
  * @param ctx - mounted context.
  * @param id - session id, which is also the storage key.
  */
-function completedTurn(ctx: Context, id: string): { session: ReturnType<Context['sessions']['create']> } {
-  const session = ctx.sessions.create(SessionId(id))
+async function completedTurn(ctx: Context, id: string): Promise<{ session: Session }> {
+  const session = await createBenchSession(ctx, SessionId(id))
   session.append('turn/start', { turn: 1 })
   session.append('user/message', createUserMessage({
     source: { kind: 'user' },
@@ -263,7 +260,7 @@ function completedTurn(ctx: Context, id: string): { session: ReturnType<Context[
  * @param turn - the turn number to complete.
  */
 function anotherTurn(
-  session: ReturnType<Context['sessions']['create']>,
+  session: Session,
   turn: number,
 ): void {
   session.append('turn/start', { turn })
@@ -325,7 +322,7 @@ describe('the browser read endpoint', () => {
     // and the composer shows tip 1 again for the whole generation before
     // swapping to tip 2 — the stale window is exactly the model's latency.
     const m = await mount('tip one')
-    const { session } = completedTurn(m.ctx, 'stale')
+    const { session } = await completedTurn(m.ctx, 'stale')
     await flush()
     expect((await m.call('stale')).suggestion).toMatchObject({ turn: 1, text: 'tip one' })
 
@@ -348,7 +345,7 @@ describe('the browser read endpoint', () => {
 
   it('serves the new suggestion once it is generated', async () => {
     const m = await mount('tip one')
-    const { session } = completedTurn(m.ctx, 'swap')
+    const { session } = await completedTurn(m.ctx, 'swap')
     await flush()
     anotherTurn(session, 2)
     await flush()
@@ -359,7 +356,7 @@ describe('the browser read endpoint', () => {
     // Re-delivering the same turn must not clear a good record: `alreadySuggested`
     // short-circuits before the retire step, so a duplicate turn/end is a no-op.
     const m = await mount('only tip')
-    const { session } = completedTurn(m.ctx, 'dupe')
+    const { session } = await completedTurn(m.ctx, 'dupe')
     await flush()
     expect((await m.call('dupe')).suggestion).toMatchObject({ turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
@@ -370,7 +367,7 @@ describe('the browser read endpoint', () => {
 
   it('publishes the suggestion it just generated', async () => {
     const m = await mount('run the focused suite')
-    completedTurn(m.ctx, 'live')
+    await completedTurn(m.ctx, 'live')
     await flush()
     expect(m.adapter.requests).toHaveLength(1)
     const result = await m.call('live')
@@ -381,7 +378,7 @@ describe('the browser read endpoint', () => {
 describe('generation writes to the store and never to the session log', () => {
   it('persists one record per completed turn', async () => {
     const m = await mount()
-    const { session } = completedTurn(m.ctx, 'one-turn')
+    const { session } = await completedTurn(m.ctx, 'one-turn')
     await flush()
     expect(m.domain.puts).toBe(1)
     expect(readSuggestion(m.domain as never, SessionId('one-turn'))).toMatchObject({ turn: 1 })
@@ -397,7 +394,7 @@ describe('generation writes to the store and never to the session log', () => {
     await writeSuggestion(m.domain as never, SessionId('already'), { ...SUGGESTION, turn: 1 })
     // Only the seeding write above counts; the turn itself must add none.
     const seeded = m.domain.puts
-    completedTurn(m.ctx, 'already')
+    await completedTurn(m.ctx, 'already')
     await flush()
     expect(m.adapter.requests).toHaveLength(0)
     expect(m.domain.puts).toBe(seeded)
@@ -405,7 +402,7 @@ describe('generation writes to the store and never to the session log', () => {
 
   it('stores nothing when the model produces no usable suggestion', async () => {
     const m = await mount('   ')
-    completedTurn(m.ctx, 'silent')
+    await completedTurn(m.ctx, 'silent')
     await flush()
     expect(m.adapter.requests).toHaveLength(1)
     expect(m.domain.puts).toBe(0)
@@ -415,7 +412,7 @@ describe('generation writes to the store and never to the session log', () => {
     const m = await mount()
     const warn = vi.spyOn(m.ctx.logger, 'warn').mockImplementation(() => undefined)
     m.domain.failWrites = new Error('disk on fire')
-    completedTurn(m.ctx, 'broken')
+    await completedTurn(m.ctx, 'broken')
     await flush()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('suggestion generation failed'))
     expect(m.domain.records.size).toBe(0)

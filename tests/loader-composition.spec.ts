@@ -8,11 +8,10 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import LlmRuntime, { createAssistantMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import * as suggestPromptPlugin from '@studyzy/dsh-suggest-prompt'
 import { Config } from '@studyzy/dsh-suggest-prompt'
-import { createFakeDomain, installFakeStorage } from './storage.ts'
+import { createBenchSession, createFakeDomain, installFakeStorage, MemorySessionDataService, SessionProjectionRegistry, SessionStore } from './storage.ts'
 import type { FakeStorageDomain } from './storage.ts'
 
 /**
@@ -81,7 +80,8 @@ async function loadComposition(): Promise<Context> {
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
     "- name: '@deepseek-ai/dsh-llm'",
-    "- name: '@deepseek-ai/dsh-session'",
+    "- name: '@deepseek-ai/dsh-agent-loop-testkit/session-data'",
+    "- name: '@deepseek-ai/dsh-session-store'",
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@studyzy/dsh-suggest-prompt'",
     '  config:',
@@ -106,7 +106,8 @@ async function loadComposition(): Promise<Context> {
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-llm', LlmRuntime],
-    ['@deepseek-ai/dsh-session', SessionStore],
+    ['@deepseek-ai/dsh-agent-loop-testkit/session-data', { default: MemorySessionDataService }],
+    ['@deepseek-ai/dsh-session-store', SessionStore],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@studyzy/dsh-suggest-prompt', suggestPromptPlugin],
   ])
@@ -135,7 +136,7 @@ describe('suggest-prompt Loader composition', () => {
 
     const adapter = new LoaderAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('loader-suggest'))
+    const session = await createBenchSession(ctx, SessionId('loader-suggest'))
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: '组合测试' }], source: { kind: 'user' },

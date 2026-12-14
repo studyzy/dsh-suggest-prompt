@@ -286,21 +286,25 @@ export function buildTranscript(
 /**
  * Resolve the effective route: an explicit override wins for a member, and a
  * missing member falls back to the session's latest logged request route.
+ * An override whose provider has no registered adapter is stale (a harness
+ * upgrade can retire a provider name while the settings card keeps it), so the
+ * whole override is dropped in favour of the session route.
+ * @param ctx - context exposing the LLM adapter registry.
  * @param session - session whose logged request header supplies the fallback.
  * @param config - validated suggestion policy.
  * @returns the complete route, or throws when neither a configured pair nor a
  * logged session route supplies every member.
  */
 function routeOf(
+  ctx: Context,
   session: Session,
   config: ResolvedSuggestPromptConfig,
 ): { readonly provider: string; readonly model: string } {
-  if (config.provider !== undefined && config.model !== undefined) {
-    return { provider: config.provider, model: config.model }
-  }
+  const registered = new Set(ctx.llm.listProviders().map(info => info.id))
+  const staleProvider = config.provider !== undefined && !registered.has(config.provider)
   const route = session.requestHeader()?.config
-  const provider = config.provider ?? route?.provider
-  const model = config.model ?? route?.model
+  const provider = staleProvider ? route?.provider : config.provider ?? route?.provider
+  const model = staleProvider ? route?.model : config.model ?? route?.model
   if (provider !== undefined && model !== undefined && provider.length > 0 && model.length > 0) {
     return { provider, model }
   }
@@ -376,7 +380,7 @@ export async function generateSuggestion(
   if (transcript === undefined) {
     throw new Error('suggest-prompt: session has no model-visible transcript to suggest from')
   }
-  const route = routeOf(session, config)
+  const route = routeOf(ctx, session, config)
   const language = suggestionLanguage(transcript.pairs)
   const system = systemPrompt(config.maxSuggestionChars, language)
   const framed = frameTranscript(transcript.pairs)

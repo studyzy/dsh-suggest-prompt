@@ -38,7 +38,8 @@ const CLIENT_ID = '@studyzy/dsh-suggest-prompt'
  * shell's platform-singleton seed words; requiring anything else misses the
  * frozen module table and throws at load. The seed table is `PLATFORM_MODULES`
  * in the harness's `dsh-client-web` package: `react`, `react/jsx-runtime`,
- * `react-dom`, `react-dom/client`, cordis, `dsh-client-store`,
+ * `react-dom`, `react-dom/client`, cordis, zod, `@tanstack/react-virtual`,
+ * `dsh-client-store`,
  * `dsh-client-ui-slots`, `dsh-client-ui-primitives`, `dsh-client-ui-dockkit`.
  *
  * The `dsh-client-*` packages this plugin consumes for TYPES only
@@ -52,6 +53,8 @@ const CLIENT_EXTERNALS: readonly string[] = [
   'react-dom',
   'react-dom/client',
   '@deepseek-ai/cordis',
+  'zod',
+  '@tanstack/react-virtual',
   '@deepseek-ai/dsh-client-store',
   '@deepseek-ai/dsh-client-ui-slots',
   '@deepseek-ai/dsh-client-ui-primitives',

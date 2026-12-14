@@ -8,11 +8,36 @@ import { defineConfig } from 'vitest/config'
  */
 export default defineConfig({
   resolve: {
-    alias: {
-      '@studyzy/dsh-suggest-prompt/client': fileURLToPath(new URL('src/browser/index.ts', import.meta.url)),
-      '@studyzy/dsh-suggest-prompt/types': fileURLToPath(new URL('src/types.ts', import.meta.url)),
-      '@studyzy/dsh-suggest-prompt': fileURLToPath(new URL('src/index.ts', import.meta.url)),
-    },
+    alias: [
+      // `dsh >= 0.3.0` makes ui-slots an `immediately` dynamic Client package:
+      // its Node package root is an empty Host entry, and its values live in
+      // `<package>/client`. Map the exact root specifier to that client source
+      // (the built `lib/client.js` registers a browser module table instead of
+      // exporting values), so Node-based client tests still get the real core.
+      {
+        find: /^@deepseek-ai\/dsh-client-ui-slots$/,
+        replacement: fileURLToPath(new URL('node_modules/@deepseek-ai/dsh-client-ui-slots/src/client/index.ts', import.meta.url)),
+      },
+      // The testkit's built barrel pulls in an old `@deepseek-ai/dsh-agent`
+      // peer that still imports the removed `@deepseek-ai/dsh-llm/brand`
+      // outlet; the needed brand value now lives at the package root.
+      {
+        find: /^@deepseek-ai\/dsh-llm\/brand$/,
+        replacement: '@deepseek-ai/dsh-llm',
+      },
+      {
+        find: '@studyzy/dsh-suggest-prompt/client',
+        replacement: fileURLToPath(new URL('src/browser/index.ts', import.meta.url)),
+      },
+      {
+        find: '@studyzy/dsh-suggest-prompt/types',
+        replacement: fileURLToPath(new URL('src/types.ts', import.meta.url)),
+      },
+      {
+        find: '@studyzy/dsh-suggest-prompt',
+        replacement: fileURLToPath(new URL('src/index.ts', import.meta.url)),
+      },
+    ],
   },
   test: {
     // `@testing-library/react` needs React's test build (`act`); an inherited
@@ -28,7 +53,13 @@ export default defineConfig({
     css: true,
     server: {
       deps: {
-        inline: [/@deepseek-ai\/dsh-client-.*/],
+        // Inline every dependency. The testkit's built barrel reaches a mixed
+        // peer chain (an old dsh-agent via dsh-agent-loop, plus old tool and
+        // prompt packages); externalized peers are loaded by Node and fail on
+        // the removed `dsh-llm/brand` outlet, so the whole chain must go
+        // through Vite's transform + the alias above. Targeted inline patterns
+        // leave some of those peers externalized.
+        inline: true,
       },
     },
   },

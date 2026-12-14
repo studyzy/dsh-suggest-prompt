@@ -35,6 +35,7 @@ import { generateSuggestion, resolveSuggestPromptConfig } from './generate.ts'
 import {
   clearSuggestion,
   readSuggestion,
+  SUGGEST_DOMAIN_NAME,
   suggestPromptDomainSpec,
   writeSuggestion,
 } from './records.ts'
@@ -247,9 +248,30 @@ async function applyWithProjections(ctx: Context, config: Config): Promise<void>
   // read this promise, so the domain is opened exactly once per plugin mount.
   let domainPromise: Promise<SuggestPromptDomain> | undefined
   const domain = (): Promise<SuggestPromptDomain> => {
-    domainPromise ??= ctx.storageDomain.open(suggestPromptDomainSpec)
+    domainPromise ??= ctx.storageDomain.open(suggestPromptDomainSpec).catch((error: unknown) => {
+      // `storageDomain` reserves a name until its handle closes, and the CALLER
+      // owns that handle. A mount that unloaded without closing it (HMR reload
+      // of an earlier build) leaves the name reserved on the long-lived
+      // facility; the diagnostic lookup still reaches the live handle.
+      if ((error as { code?: unknown } | null)?.code !== 'already-open') throw error
+      const existing = ctx.storageDomain.get(SUGGEST_DOMAIN_NAME)
+      if (existing === undefined) throw error
+      return existing as unknown as SuggestPromptDomain
+    })
     return domainPromise
   }
+
+  // Close the handle this mount owns when the fiber unloads. Without it every
+  // reload leaves the name reserved and the next mount's reads reject with
+  // `already-open` — the plugin looks active while its endpoint answers errors.
+  // Registered before the routes, so their disposers run first.
+  ctx.effect(() => async () => {
+    const opened = domainPromise
+    domainPromise = undefined
+    if (opened === undefined) return
+    const handle = await opened.catch(() => undefined)
+    if (handle !== undefined) await handle.close()
+  }, 'suggest-prompt: close the suggestion domain')
 
   const mutate = (state: SessionState, action: () => Promise<void>): Promise<void> => {
     const next = (state.mutation ?? Promise.resolve()).then(action, action)

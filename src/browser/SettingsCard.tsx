@@ -20,7 +20,7 @@
  */
 
 import { useState } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, ScopeStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the LocaleNamespaceMap / SlotMap merges this card's props
 // depend on (the dictionary it renders, and the ctx.slots service merge).
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -49,11 +49,11 @@ export interface PluginConfigViewProps {
 export type SettingsCardProps =
   PluginConfigViewProps
   // Both seats are root-scoped list/keyed slots with no owner props, so the
-  // standard-kit share is empty here. Named via `settings.plugins.tab` — the
-  // root-scoped, owner-less entry the settings domain base still publishes —
-  // rather than via one of the two seats: `PropsRuntime` is invariant in its
-  // key, so a type naming a single seat could not describe both.
-  & PropsRuntime<'settings.plugins.tab'>
+  // standard-kit share is just the global seat. Name the scope, not a slot key:
+  // `PropsRuntime` is invariant in its key, so one key could not describe both
+  // surfaces, and `settings.plugins.tab` (the old owner-less root entry) was
+  // removed in `dsh >= 0.2.2-rc.3`.
+  & ScopeStandardProps<'root'>
   & PropsLocale<'suggest-prompt.settings'>
   & InjectFace<SuggestPromptCardFace>
 

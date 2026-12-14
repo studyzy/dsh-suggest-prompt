@@ -19,7 +19,11 @@
  */
 
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { deriveEventMessage } from '@deepseek-ai/dsh-session/surface'
+// `dsh >= 0.2.3-alpha.3` retired the `/surface` outlet: `dsh-session` is a
+// library now, and `deriveEventMessage` is exported from its root. Importing
+// the old subpath fails at loader time with ERR_PACKAGE_PATH_NOT_EXPORTED and
+// takes the whole plugin row (and its browser half) down.
+import { deriveEventMessage } from '@deepseek-ai/dsh-session'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import type { SuggestPromptTranscriptEntry, SuggestPromptTranscriptState } from './types.ts'
 import { redactSecrets } from './sanitize.ts'

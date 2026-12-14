@@ -15,12 +15,29 @@
  *   the plugin's own storage domain, so the fold leaves `lastSuggestedTurn` at
  *   its initial `-1` no matter what the log contains.
  */
-import { describe, expect, it } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { applyTranscriptProjection, EMPTY_TRANSCRIPT_STATE, TRANSCRIPT_RETAINED_TURNS } from '../src/transcript.ts'
 import { buildTranscript } from '../src/generate.ts'
+import { createFixtureSession } from './storage.ts'
+
+let ctx: Context
+
+beforeEach(() => {
+  ctx = new Context()
+})
+
+afterEach(async () => {
+  await ctx.fiber.dispose()
+})
+
+/** Independent in-memory Session: 0.3.0 removed `Session.create`. */
+function makeSession(id: string): Promise<Session> {
+  return createFixtureSession(ctx, SessionId(id))
+}
 
 /** Fold one session's committed events into the transcript state. */
 function fold(session: Session) {
@@ -44,8 +61,8 @@ function appendTurn(session: Session, turn: number, user: string, assistant: str
 }
 
 describe('applyTranscriptProjection', () => {
-  it('returns the same reference for an event it does not retain', () => {
-    const session = Session.create(SessionId('unretained'))
+  it('returns the same reference for an event it does not retain', async () => {
+    const session = await makeSession('unretained')
     session.append('turn/start', { turn: 1 })
     const state = fold(session)
     // A request/header carries no transcript text; the drive's Object.is gate
@@ -58,8 +75,8 @@ describe('applyTranscriptProjection', () => {
     expect(applyTranscriptProjection(state, event)).toBe(state)
   })
 
-  it('records the newest completed turn and its start boundary', () => {
-    const session = Session.create(SessionId('boundaries'))
+  it('records the newest completed turn and its start boundary', async () => {
+    const session = await makeSession('boundaries')
     appendTurn(session, 1, '第一问', '第一答')
     appendTurn(session, 2, '第二问', '第二答')
     const state = fold(session)
@@ -67,8 +84,8 @@ describe('applyTranscriptProjection', () => {
     expect(state.turnStarts.map(entry => entry.turn)).toEqual([1, 2])
   })
 
-  it('drops turn-start rows older than the retained window', () => {
-    const session = Session.create(SessionId('trim-starts'))
+  it('drops turn-start rows older than the retained window', async () => {
+    const session = await makeSession('trim-starts')
     for (let turn = 1; turn <= TRANSCRIPT_RETAINED_TURNS + 3; turn++) {
       session.append('turn/start', { turn })
     }
@@ -78,8 +95,8 @@ describe('applyTranscriptProjection', () => {
     expect(state.turnStarts[state.turnStarts.length - 1]?.turn).toBe(TRANSCRIPT_RETAINED_TURNS + 3)
   })
 
-  it('bounds retained entries as turns age out', () => {
-    const session = Session.create(SessionId('bounded'))
+  it('bounds retained entries as turns age out', async () => {
+    const session = await makeSession('bounded')
     for (let turn = 1; turn <= TRANSCRIPT_RETAINED_TURNS + 4; turn++) {
       appendTurn(session, turn, `问题${turn}`, `回答${turn}`)
     }
@@ -90,8 +107,8 @@ describe('applyTranscriptProjection', () => {
     expect(state.entries.some(entry => entry.text === `回答${TRANSCRIPT_RETAINED_TURNS + 4}`)).toBe(true)
   })
 
-  it('excludes harness-injected user context from the retained entries', () => {
-    const session = Session.create(SessionId('injected'))
+  it('excludes harness-injected user context from the retained entries', async () => {
+    const session = await makeSession('injected')
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: `<system-reminder>${'x'.repeat(5000)}</system-reminder>` }],
@@ -109,8 +126,8 @@ describe('applyTranscriptProjection', () => {
     expect(state.entries.map(entry => entry.text)).toEqual(['真正的问题'])
   })
 
-  it('redacts secrets at fold time, so retained state never holds them', () => {
-    const session = Session.create(SessionId('redacted'))
+  it('redacts secrets at fold time, so retained state never holds them', async () => {
+    const session = await makeSession('redacted')
     appendTurn(session, 1, 'key is sk-abcdefghijklmnopqrstuvwxyz012345', 'noted')
     const state = fold(session)
     const retained = state.entries.map(entry => entry.text).join('\n')
@@ -119,13 +136,13 @@ describe('applyTranscriptProjection', () => {
     expect(retained).toContain('<secret-token>')
   })
 
-  it('keeps the suggestion cursor untouched: the durable value is not in the log', () => {
+  it('keeps the suggestion cursor untouched: the durable value is not in the log', async () => {
     // The dedupe cursor is seeded from the storage-domain record on first touch
     // (see src/index.ts), never folded from the log — that is the whole point of
     // moving durability off the session log. A historical suggestion record
     // replayed into the fold must therefore leave the cursor alone rather than
     // resurrecting the retired log-event design.
-    const session = Session.create(SessionId('cursor'))
+    const session = await makeSession('cursor')
     appendTurn(session, 1, '问', '答')
     expect(fold(session).lastSuggestedTurn).toBe(-1)
     session.append('plugin:suggest-prompt/suggested' as never, {
@@ -134,10 +151,10 @@ describe('applyTranscriptProjection', () => {
     expect(fold(session).lastSuggestedTurn).toBe(-1)
   })
 
-  it('does not retain the payload of a plugin-private suggestion record', () => {
+  it('does not retain the payload of a plugin-private suggestion record', async () => {
     // Whatever an earlier build left in the log must not leak into the retained
     // transcript that is fed to the auxiliary call.
-    const session = Session.create(SessionId('ignored-record'))
+    const session = await makeSession('ignored-record')
     appendTurn(session, 1, '问', '答')
     const before = fold(session)
     session.append('plugin:suggest-prompt/suggested' as never, {
@@ -150,14 +167,14 @@ describe('applyTranscriptProjection', () => {
 })
 
 describe('buildTranscript over fold state', () => {
-  it('returns undefined before any turn completes', () => {
-    const session = Session.create(SessionId('no-completed'))
+  it('returns undefined before any turn completes', async () => {
+    const session = await makeSession('no-completed')
     session.append('turn/start', { turn: 1 })
     expect(buildTranscript(fold(session), 1, 500)).toBeUndefined()
   })
 
-  it('selects the completed-turn window the fold retained', () => {
-    const session = Session.create(SessionId('window'))
+  it('selects the completed-turn window the fold retained', async () => {
+    const session = await makeSession('window')
     appendTurn(session, 1, '旧问题', '旧回答')
     appendTurn(session, 2, '新问题', '新回答')
     const transcript = buildTranscript(fold(session), 1, 500)

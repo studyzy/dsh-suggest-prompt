@@ -11,11 +11,11 @@
  * `.records` Map / `.puts` counter instead.
  */
 import { Context } from '@deepseek-ai/cordis'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LlmRuntime, { createAssistantMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, Message, StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import * as suggestPromptPlugin from '@studyzy/dsh-suggest-prompt'
 import type { Config } from '@studyzy/dsh-suggest-prompt'
@@ -31,7 +31,7 @@ import { SUGGEST_GENERATE_ROUTE_PATH, SUGGEST_ROUTE_METHOD, SUGGEST_ROUTE_PATH }
 import type { SuggestPromptStorageRecord } from '../src/domain.ts'
 import type { SuggestPromptSuggestion, SuggestPromptTranscriptState } from '../src/types.ts'
 import { applyTranscriptProjection, EMPTY_TRANSCRIPT_STATE } from '../src/transcript.ts'
-import { createFakeDomain, installFakeStorage } from './storage.ts'
+import { createBenchSession, createFakeDomain, createFixtureSession, installFakeStorage, mountSessionBench } from './storage.ts'
 import type { FakeStorageDomain } from './storage.ts'
 
 const CONFIG = {
@@ -114,6 +114,13 @@ class ThrowingStringAdapter extends LlmAdapter {
 }
 
 let contexts: Context[] = []
+/** Context owning the in-memory `sessionData` provider for pure fixtures. */
+let fixtureCtx: Context
+
+beforeEach(() => {
+  fixtureCtx = new Context()
+  contexts.push(fixtureCtx)
+})
 
 afterEach(async () => {
   for (const ctx of contexts) await ctx.fiber.dispose()
@@ -170,9 +177,7 @@ interface Bench {
  */
 async function bench(config: Config = CONFIG): Promise<Bench> {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
+  await mountSessionBench(ctx)
   const routes = new FetchRouteStandin()
   ctx.provide('connection', { fetch: routes } as never)
   const domain = createFakeDomain()
@@ -347,21 +352,21 @@ describe('suggestionLanguage', () => {
 })
 
 describe('buildTranscript', () => {
-  it('returns undefined without a completed turn', () => {
-    const session = Session.create(SessionId('no-turn'))
+  it('returns undefined without a completed turn', async () => {
+    const session = await createFixtureSession(fixtureCtx, SessionId('no-turn'))
     session.append('turn/start', { turn: 1 })
     expect(transcriptOf(session, 3, 500)).toBeUndefined()
   })
 
-  it('returns undefined without model-visible messages', () => {
-    const session = Session.create(SessionId('no-messages'))
+  it('returns undefined without model-visible messages', async () => {
+    const session = await createFixtureSession(fixtureCtx, SessionId('no-messages'))
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     expect(transcriptOf(session, 3, 500)).toBeUndefined()
   })
 
-  it('keeps only the newest maxRecentTurns and reports source seqs and base seq', () => {
-    const session = Session.create(SessionId('recent-turns'))
+  it('keeps only the newest maxRecentTurns and reports source seqs and base seq', async () => {
+    const session = await createFixtureSession(fixtureCtx, SessionId('recent-turns'))
     appendTurn(session, 1, '旧问题', '旧回答')
     appendTurn(session, 2, '新问题', '新回答')
     const transcript = transcriptOf(session, 1, 500)!
@@ -370,8 +375,8 @@ describe('buildTranscript', () => {
     expect(transcript.sourceMessageSeqs.every(seq => Number.isInteger(seq) && seq >= 0)).toBe(true)
   })
 
-  it('trims the tail to the character budget but always keeps the newest pair', () => {
-    const session = Session.create(SessionId('char-budget'))
+  it('trims the tail to the character budget but always keeps the newest pair', async () => {
+    const session = await createFixtureSession(fixtureCtx, SessionId('char-budget'))
     appendTurn(session, 1, '旧问题', '旧回答')
     appendTurn(session, 2, '新', '新')
     const transcript = transcriptOf(session, 3, 4)!
@@ -379,8 +384,8 @@ describe('buildTranscript', () => {
     expect(transcript.pairs.map(pair => pair.text)).toEqual(['新'])
   })
 
-  it('skips text-less messages and tolerates a missing turn/start boundary', () => {
-    const session = Session.create(SessionId('no-text'))
+  it('skips text-less messages and tolerates a missing turn/start boundary', async () => {
+    const session = await createFixtureSession(fixtureCtx, SessionId('no-text'))
     session.append('user/message', userMessage('有文本'), { surfaceOp: 'append' })
     session.append('assistant/message', {
       turn: 1, step: 1,
@@ -402,12 +407,12 @@ describe('buildTranscript', () => {
     expect(transcript.sourceMessageSeqs).toHaveLength(1)
   })
 
-  it('excludes harness-injected user context, keeping only genuine user input', () => {
+  it('excludes harness-injected user context, keeping only genuine user input', async () => {
     // Harness writes workspace instructions, runtime snapshots, and the skill
     // catalog as user/message events (source.kind 'agent-instructions' /
     // 'plugin' / 'skill-catalog'). These can be huge; counting them would blow
     // maxInputBytes on a fresh session's first turn and suppress suggestions.
-    const session = Session.create(SessionId('injected-context'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('injected-context'))
     session.append('turn/start', { turn: 1 })
     // A huge injected context first (would dominate the transcript if kept).
     session.append('user/message', createUserMessage({
@@ -466,7 +471,7 @@ describe('manual suggestion generation', () => {
     const { ctx, domain, routes } = await bench()
     const adapter = new ImmediateAdapter('')
     const release = ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('manual-retry'))
+    const session = await createBenchSession(ctx, SessionId('manual-retry'))
     appendTurn(session, 1, 'fix login', 'fixed')
     await settle()
     const before = session.snapshotEvents()
@@ -486,7 +491,7 @@ describe('manual suggestion generation', () => {
       expect((await manual(routes, body)).status).toBe(400)
     }
     expect((await manual(routes, { sessionId: 'unknown' })).status).toBe(404)
-    const session = ctx.sessions.create(SessionId('manual-empty'))
+    const session = await createBenchSession(ctx, SessionId('manual-empty'))
     expect(await (await manual(routes, { sessionId: session.id })).json()).toEqual({ suggestion: null, status: 'no-context' })
     session.append('turn/start', { turn: 1 })
     expect((await manual(routes, { sessionId: session.id })).status).toBe(409)
@@ -497,7 +502,7 @@ describe('manual suggestion generation', () => {
   it('a newer automatic completion supersedes manual without losing its slot', async () => {
     const { ctx, routes, domain } = await bench()
     const release = ctx.llm.registerAdapter(['main'], new ImmediateAdapter(''))
-    const session = ctx.sessions.create(SessionId('manual-auto-supersede'))
+    const session = await createBenchSession(ctx, SessionId('manual-auto-supersede'))
     appendTurn(session, 1, 'fix login', 'fixed')
     await settle()
     release()
@@ -519,7 +524,7 @@ describe('manual suggestion generation', () => {
   it('a failed manual generation leaves an existing suggestion readable', async () => {
     const { ctx, routes, domain } = await bench()
     const release = ctx.llm.registerAdapter(['main'], new ImmediateAdapter('run the tests'))
-    const session = ctx.sessions.create(SessionId('manual-failure-keeps-tip'))
+    const session = await createBenchSession(ctx, SessionId('manual-failure-keeps-tip'))
     appendTurn(session, 1, 'fix login', 'fixed')
     await settle()
     release()
@@ -537,7 +542,7 @@ describe('manual suggestion generation', () => {
   it('retires the previous tip when the manual call targets a newer turn', async () => {
     const { ctx, routes, domain } = await bench()
     const release = ctx.llm.registerAdapter(['main'], new ImmediateAdapter('run the tests'))
-    const session = ctx.sessions.create(SessionId('manual-newer-turn'))
+    const session = await createBenchSession(ctx, SessionId('manual-newer-turn'))
     appendTurn(session, 1, 'fix login', 'fixed')
     await settle()
     release()
@@ -558,7 +563,7 @@ describe('manual suggestion generation', () => {
     const { ctx, routes, domain } = await bench()
     const adapter = new GatedAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('manual-flight'))
+    const session = await createBenchSession(ctx, SessionId('manual-flight'))
     appendTurn(session, 1, 'fix login', 'fixed')
     await settle()
     expect((await manual(routes, { sessionId: session.id })).status).toBe(409)
@@ -579,7 +584,7 @@ describe('manual suggestion generation', () => {
   it('removes an obsolete manual put that finishes after a new turn starts', async () => {
     const { ctx, routes, domain } = await bench()
     const release = ctx.llm.registerAdapter(['main'], new ImmediateAdapter(''))
-    const session = ctx.sessions.create(SessionId('manual-slow-put'))
+    const session = await createBenchSession(ctx, SessionId('manual-slow-put'))
     appendTurn(session, 1, 'fix login', 'fixed')
     await settle()
     release()
@@ -600,7 +605,7 @@ describe('manual suggestion generation', () => {
   it('aborts manual generation on dispose and hides provider failure details', async () => {
     const { ctx, routes, domain } = await bench()
     const release = ctx.llm.registerAdapter(['main'], new ImmediateAdapter(''))
-    const session = ctx.sessions.create(SessionId('manual-dispose'))
+    const session = await createBenchSession(ctx, SessionId('manual-dispose'))
     appendTurn(session, 1, 'fix login', 'fixed')
     await settle()
     release()
@@ -626,7 +631,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench()
     const adapter = new ImmediateAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('happy-path'))
+    const session = await createBenchSession(ctx, SessionId('happy-path'))
     appendTurn(session, 1, '帮我写个函数', '好的，请看')
 
     await settle()
@@ -658,7 +663,7 @@ describe('suggest-prompt plugin generation', () => {
   it('serves the stored suggestion to the browser over the plugin route', async () => {
     const { ctx, routes } = await bench()
     ctx.llm.registerAdapter(['main'], new ImmediateAdapter())
-    const session = ctx.sessions.create(SessionId('route-read'))
+    const session = await createBenchSession(ctx, SessionId('route-read'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -683,7 +688,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx } = await bench({ ...CONFIG, model: 'override-model' })
     const adapter = new ImmediateAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('partial-route'))
+    const session = await createBenchSession(ctx, SessionId('partial-route'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -696,7 +701,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx } = await bench({ ...CONFIG, provider: 'other', model: 'other-model' })
     const adapter = new ImmediateAdapter()
     ctx.llm.registerAdapter(['main', 'other'], adapter)
-    const session = ctx.sessions.create(SessionId('explicit-route'))
+    const session = await createBenchSession(ctx, SessionId('explicit-route'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -709,7 +714,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench({ ...CONFIG, acceptKey: 'Alt+Slash' })
     const adapter = new ImmediateAdapter('继续修复登录页')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('accept-key'))
+    const session = await createBenchSession(ctx, SessionId('accept-key'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -726,7 +731,7 @@ describe('suggest-prompt plugin generation', () => {
     })
     const adapter = new ImmediateAdapter('继续修复登录页')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('default-last-turn'))
+    const session = await createBenchSession(ctx, SessionId('default-last-turn'))
     appendTurn(session, 1, '旧问题', '旧回答')
     appendTurn(session, 2, '新问题', '新回答')
 
@@ -744,7 +749,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx } = await bench({ ...CONFIG, provider: 'explicit', model: 'explicit-model' })
     const adapter = new ImmediateAdapter()
     ctx.llm.registerAdapter(['explicit'], adapter)
-    const session = ctx.sessions.create(SessionId('explicit-route'))
+    const session = await createBenchSession(ctx, SessionId('explicit-route'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -755,7 +760,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx } = await bench()
     const adapter = new ImmediateAdapter('run the tests')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('language-route'))
+    const session = await createBenchSession(ctx, SessionId('language-route'))
     appendTurn(session, 1, 'fix the bug', 'done')
 
     await settle()
@@ -766,7 +771,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench()
     const adapter = new ImmediateAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('no-complete'))
+    const session = await createBenchSession(ctx, SessionId('no-complete'))
     session.append('turn/start', { turn: 1 })
     session.append('user/message', userMessage('问题'), { surfaceOp: 'append' })
     session.append('assistant/message', { turn: 1, step: 1, message: assistantMessage('回答') }, { surfaceOp: 'append' })
@@ -782,7 +787,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench()
     const adapter = new ImmediateAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('reload-dedupe'))
+    const session = await createBenchSession(ctx, SessionId('reload-dedupe'))
     // The durable record the previous process left behind: a reload must adopt
     // it rather than paying for the same suggestion twice. It is seeded BEFORE
     // the first completed turn, which is when the plugin seeds its cursor.
@@ -809,7 +814,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench()
     const adapter = new ImmediateAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('stale-record'))
+    const session = await createBenchSession(ctx, SessionId('stale-record'))
     seedStored(domain, 'stale-record', {
       version: 1, turn: 1, baseSeq: 4, text: '旧建议', truncated: false, acceptKey: 'Tab',
     })
@@ -827,7 +832,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench()
     const adapter = new GatedAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('supersede'))
+    const session = await createBenchSession(ctx, SessionId('supersede'))
     appendTurn(session, 1, '问题一', '回答一')
     await settle()
     expect(adapter.requests).toHaveLength(1)
@@ -852,7 +857,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench()
     const warn = vi.spyOn(ctx.logger, 'warn')
     ctx.llm.registerAdapter(['main'], new ThrowingAdapter())
-    const session = ctx.sessions.create(SessionId('failure'))
+    const session = await createBenchSession(ctx, SessionId('failure'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -866,7 +871,7 @@ describe('suggest-prompt plugin generation', () => {
     const warn = vi.spyOn(ctx.logger, 'warn')
     ctx.llm.registerAdapter(['main'], new ImmediateAdapter())
     domain.failWrites = new Error('medium is read-only')
-    const session = ctx.sessions.create(SessionId('write-failure'))
+    const session = await createBenchSession(ctx, SessionId('write-failure'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -882,7 +887,7 @@ describe('suggest-prompt plugin generation', () => {
     const warn = vi.spyOn(ctx.logger, 'warn')
     const adapter = new ImmediateAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('no-route'))
+    const session = await createBenchSession(ctx, SessionId('no-route'))
     session.append('turn/start', { turn: 1 })
     session.append('user/message', userMessage('问题'), { surfaceOp: 'append' })
     session.append('assistant/message', { turn: 1, step: 1, message: assistantMessage('回答') }, { surfaceOp: 'append' })
@@ -897,7 +902,7 @@ describe('suggest-prompt plugin generation', () => {
   it('fails loud when the logged header carries an empty route', async () => {
     const { ctx } = await bench()
     const warn = vi.spyOn(ctx.logger, 'warn')
-    const session = ctx.sessions.create(SessionId('empty-route'))
+    const session = await createBenchSession(ctx, SessionId('empty-route'))
     session.append('turn/start', { turn: 1 })
     session.append('user/message', userMessage('问题'), { surfaceOp: 'append' })
     session.append('assistant/message', { turn: 1, step: 1, message: assistantMessage('回答') }, { surfaceOp: 'append' })
@@ -912,7 +917,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx } = await bench()
     const adapter = new GatedAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('same-turn-repeat'))
+    const session = await createBenchSession(ctx, SessionId('same-turn-repeat'))
     appendTurn(session, 1, '问题', '回答')
     await settle()
     expect(adapter.requests).toHaveLength(1)
@@ -927,7 +932,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx } = await bench()
     const warn = vi.spyOn(ctx.logger, 'warn')
     ctx.llm.registerAdapter(['main'], new ThrowingStringAdapter())
-    const session = ctx.sessions.create(SessionId('string-failure'))
+    const session = await createBenchSession(ctx, SessionId('string-failure'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -938,7 +943,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench()
     const adapter = new ImmediateAdapter('\x1b[31m"建议文本"\x1b[0m')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('sanitized'))
+    const session = await createBenchSession(ctx, SessionId('sanitized'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -950,7 +955,7 @@ describe('suggest-prompt plugin generation', () => {
     const warn = vi.spyOn(ctx.logger, 'warn')
     const adapter = new ImmediateAdapter('no suggestion available')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('filtered'))
+    const session = await createBenchSession(ctx, SessionId('filtered'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -963,7 +968,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench()
     const adapter = new ImmediateAdapter('很长很长的建议文本'.repeat(10))
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('verbose'))
+    const session = await createBenchSession(ctx, SessionId('verbose'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -974,7 +979,7 @@ describe('suggest-prompt plugin generation', () => {
     const { ctx, domain } = await bench()
     const adapter = new ImmediateAdapter(`${'a'.repeat(20)} ${'b'.repeat(20)}`)
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('truncated'))
+    const session = await createBenchSession(ctx, SessionId('truncated'))
     appendTurn(session, 1, '问题', '回答')
 
     await settle()
@@ -989,7 +994,7 @@ describe('generateSuggestion direct boundary', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     contexts.push(ctx)
-    const session = Session.create(SessionId('pre-aborted'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('pre-aborted'))
     appendTurn(session, 1, '问题', '回答')
     const signal = new AbortController()
     signal.abort()
@@ -1003,11 +1008,35 @@ describe('generateSuggestion direct boundary', () => {
     )).rejects.toThrow()
   })
 
+  it('falls back to the session route when the configured provider has no adapter', async () => {
+    // A dsh upgrade can retire a provider name while the settings card keeps
+    // its override; the auxiliary call must not be wedged on a route the host
+    // no longer has an adapter for.
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    contexts.push(ctx)
+    const adapter = new ImmediateAdapter()
+    ctx.llm.registerAdapter(['main'], adapter)
+    const session = await createFixtureSession(fixtureCtx, SessionId('stale-provider'))
+    appendTurn(session, 1, '问题', '回答')
+    const result = await generateSuggestion(
+      ctx,
+      resolveSuggestPromptConfig({ ...CONFIG, provider: 'ccr', model: 'hai/deepseek-flash' }),
+      session,
+      1,
+      foldTranscript(session),
+      new AbortController().signal,
+    )
+    expect(adapter.requests).toHaveLength(1)
+    expect(adapter.requests[0]).toMatchObject({ provider: 'main', model: 'main-model' })
+    expect(result?.route).toEqual({ provider: 'main', model: 'main-model' })
+  })
+
   it('throws without a transcript', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     contexts.push(ctx)
-    const session = Session.create(SessionId('no-transcript'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('no-transcript'))
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     await expect(generateSuggestion(
@@ -1024,7 +1053,7 @@ describe('generateSuggestion direct boundary', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     contexts.push(ctx)
-    const session = Session.create(SessionId('byte-bound'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('byte-bound'))
     appendTurn(session, 1, '问题', '回答')
     await expect(generateSuggestion(
       ctx,
@@ -1046,7 +1075,7 @@ describe('generateSuggestion direct boundary', () => {
       block: { type: 'tool-call', index: 0, id: 't-1' as never, name: 'x', arguments: {} },
     }, { type: 'finish', reason: { kind: 'stop' } }] as unknown as StreamChunk[])
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('tool-call'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('tool-call'))
     appendTurn(session, 1, '问题', '回答')
     await expect(generateSuggestion(
       ctx,
@@ -1071,7 +1100,7 @@ describe('generateSuggestion direct boundary', () => {
       contexts.push(ctx)
       const adapter = new ImmediateAdapter('x', tail)
       ctx.llm.registerAdapter(['main'], adapter)
-      const session = Session.create(SessionId('finish-case'))
+      const session = await createFixtureSession(fixtureCtx, SessionId('finish-case'))
       appendTurn(session, 1, '问题', '回答')
       await expect(generateSuggestion(
         ctx,
@@ -1090,7 +1119,7 @@ describe('generateSuggestion direct boundary', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('\u001b[31m\u001b[0m')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('empty-output'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('empty-output'))
     appendTurn(session, 1, '问题', '回答')
     const result = await generateSuggestion(
       ctx,
@@ -1113,7 +1142,7 @@ describe('generateSuggestion direct boundary', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('run the tests')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('pure-generation'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('pure-generation'))
     appendTurn(session, 1, '问题', '回答')
     const before = session.snapshotEvents().length
     const result = await generateSuggestion(
@@ -1134,7 +1163,7 @@ describe('generateSuggestion direct boundary', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('run the tests')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('default-accept-key'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('default-accept-key'))
     appendTurn(session, 1, '问题', '回答')
     const result = await generateSuggestion(
       ctx,
@@ -1153,7 +1182,7 @@ describe('generateSuggestion direct boundary', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('run the tests')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('direct-default-turns'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('direct-default-turns'))
     appendTurn(session, 1, '旧问题', '旧回答')
     appendTurn(session, 2, '新问题', '新回答')
     const result = await generateSuggestion(
@@ -1185,7 +1214,7 @@ describe('thinking-model suggestions', () => {
     const warn = vi.spyOn(ctx.logger, 'warn')
     const adapter = new ThinkingAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('thinking-retry'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('thinking-retry'))
     appendTurn(session, 1, '问题', '回答')
 
     const result = await generateSuggestion(
@@ -1210,7 +1239,7 @@ describe('thinking-model suggestions', () => {
     const warn = vi.spyOn(ctx.logger, 'warn')
     const adapter = new ImmediateAdapter('')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('genuine-silence'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('genuine-silence'))
     appendTurn(session, 1, '问题', '回答')
 
     const result = await generateSuggestion(
@@ -1237,7 +1266,7 @@ describe('thinking-model suggestions', () => {
     contexts.push(ctx)
     const adapter = new ImmediateAdapter('run the tests')
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('unsupported-effort'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('unsupported-effort'))
     appendTurn(session, 1, '问题', '回答')
 
     const result = await generateSuggestion(
@@ -1260,7 +1289,7 @@ describe('thinking-model suggestions', () => {
     const warn = vi.spyOn(ctx.logger, 'warn')
     const adapter = new ThinkingAdapter(null)
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = Session.create(SessionId('thinking-stuck'))
+    const session = await createFixtureSession(fixtureCtx, SessionId('thinking-stuck'))
     appendTurn(session, 1, '问题', '回答')
 
     await expect(generateSuggestion(
@@ -1287,7 +1316,7 @@ describe('suggest-prompt log prohibition', () => {
   it('completes a turn without writing any suggest-prompt event', async () => {
     const { ctx, domain } = await bench()
     ctx.llm.registerAdapter(['main'], new ImmediateAdapter('继续修复登录页'))
-    const session = ctx.sessions.create(SessionId('log-prohibition'))
+    const session = await createBenchSession(ctx, SessionId('log-prohibition'))
     appendTurn(session, 1, '修复登录页', '已修复')
     await settle()
     expect(storedRecords(domain)).toHaveLength(1)
@@ -1299,7 +1328,7 @@ describe('suggest-prompt log prohibition', () => {
 
   it('still accepts ordinary session traffic on a mounted plugin', async () => {
     const { ctx } = await bench()
-    const session = ctx.sessions.create(SessionId('inv-ordinary'))
+    const session = await createBenchSession(ctx, SessionId('inv-ordinary'))
     expect(() => {
       session.append('turn/start', { turn: 1 })
       session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
@@ -1337,7 +1366,7 @@ describe('plugin mount composition', () => {
     const { ctx, routes } = await bench()
     const seen: string[] = []
     ctx.on('session/event', (_s, event) => { seen.push(event.type) })
-    const session = ctx.sessions.create(SessionId('route-liveness'))
+    const session = await createBenchSession(ctx, SessionId('route-liveness'))
     appendTurn(session, 1, '问题', '回答')
     await settle()
     expect(seen).toContain('turn/end')
@@ -1346,7 +1375,7 @@ describe('plugin mount composition', () => {
 
   it('registers only the host-only transcript projection, never a client-visible one', async () => {
     const { ctx } = await bench()
-    const session = ctx.sessions.create(SessionId('projection-keys'))
+    const session = await createBenchSession(ctx, SessionId('projection-keys'))
     appendTurn(session, 1, '问题', '回答')
     await settle()
     // Client-visible values carry only units that declare a `wire`; the retired
@@ -1366,13 +1395,42 @@ describe('plugin mount composition', () => {
     expect(routes.routes.has(SUGGEST_ROUTE_PATH)).toBe(false)
   })
 
+  it('reopens the suggestion domain when the plugin reloads', async () => {
+    // The domain facility reserves a name until its handle closes, and the
+    // caller owns that handle. A plugin fiber that unloads without closing it
+    // (HMR, recomposition) leaves the name reserved, so the next mount's read
+    // endpoint rejects on every poll instead of answering `null`.
+    const ctx = new Context()
+    await mountSessionBench(ctx)
+    const routes = new FetchRouteStandin()
+    ctx.provide('connection', { fetch: routes } as never)
+    const domain = createFakeDomain()
+    installFakeStorage(ctx, domain)
+    contexts.push(ctx)
+
+    const first = ctx.plugin(suggestPromptPlugin, CONFIG)
+    await first
+    await settle()
+    expect(await routes.request('reload')).toBeNull()
+    expect(domain.opens).toBe(1)
+
+    await first.ctx.fiber.dispose()
+    expect(domain.closes).toBe(1)
+
+    const second = ctx.plugin(suggestPromptPlugin, CONFIG)
+    await second
+    await settle()
+    expect(await routes.request('reload')).toBeNull()
+    expect(domain.opens).toBe(2)
+  })
+
   it('mounts the generation capability without a configured route but never calls the LLM', async () => {
     // A deployment with no provider/model runs the same code path as a session
     // with no logged route: generation fails loud and nothing is stored.
     const { ctx, domain } = await bench({ ...CONFIG })
     const adapter = new ImmediateAdapter()
     ctx.llm.registerAdapter(['main'], adapter)
-    const session = ctx.sessions.create(SessionId('no-route-bench'))
+    const session = await createBenchSession(ctx, SessionId('no-route-bench'))
     session.append('turn/start', { turn: 1 })
     session.append('user/message', userMessage('问题'), { surfaceOp: 'append' })
     session.append('assistant/message', { turn: 1, step: 1, message: assistantMessage('回答') }, { surfaceOp: 'append' })

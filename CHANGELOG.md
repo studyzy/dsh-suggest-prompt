@@ -8,9 +8,38 @@ Because this plugin is built against a specific `dsh` release and the harness
 changes internal contracts between releases, each entry names the harness
 version it targets.
 
-## [Unreleased]
+## [1.4.0] - 2026-12-14
+
+Rebuilt against `dsh 0.3.0-rc.1`. **This release requires the 0.3.0 line**
+(`engines.dsh: ^0.3.0-rc.1`); 0.2.x hosts refuse it.
 
 ### Fixed
+
+- **The plugin loads again on 0.3.0.** `0.2.3-alpha.3` split Session into a
+  library and the `@deepseek-ai/dsh-session-store` plugin, removing the
+  `@deepseek-ai/dsh-session/surface` outlet; importing it died at Loader time
+  with `ERR_PACKAGE_PATH_NOT_EXPORTED`. Since `client-modules` only scans Loader
+  rows with a fiber, the failed host row also dropped the browser half from the
+  boot graph. `deriveEventMessage` now comes from the
+  `@deepseek-ai/dsh-session` root.
+
+- **A stale provider override no longer wedges generation.** A harness upgrade
+  can retire a provider name while the settings card keeps it (here `ccr`, gone
+  in 0.3.0), so every auxiliary call failed with `no adapter registered for
+  provider "ccr"`. `routeOf` now checks `ctx.llm.listProviders()` and falls back
+  to the session's logged main route when the configured provider has no
+  adapter.
+
+- **The suggestion domain is closed when the plugin unloads.** 0.3.0's
+  `storageDomain.open` reserves a name until the caller closes its handle;
+  without a disposer an HMR reload or recomposition left `suggest_prompt`
+  reserved and the next mount's read route answered errors. The handle is now
+  closed in `ctx.effect`, and a mount can recover an orphaned handle through
+  `ctx.storageDomain.get`.
+
+- **The settings card typechecks against 0.3.0.** `settings.plugins.tab` was
+  removed from `SlotMap`; its `PropsRuntime<'settings.plugins.tab'>` share is
+  now `ScopeStandardProps<'root'>`, which describes both Plugins-page seats.
 
 - **The ghost suggestion no longer paints over the composer's attachments row.**
   It was pinned with a fixed `top: calc(10px + 4px)` / `left: 16px` offset, which
@@ -24,6 +53,20 @@ version it targets.
   the font-size preference and the hero/docked layout all carry it along with
   the caret. Verified on `dsh 0.2.2-rc.1`; the stylesheet offset survives only as
   a fallback for trees with no layout to measure (jsdom, a detached node).
+
+### Changed
+
+- **Version requirements, dev dependencies and CI move to 0.3.0-rc.1:**
+  `@deepseek-ai/dsh-*: >=0.3.0-rc.1 <0.4.0`, `@deepseek-ai/cordis: ~4.2.0`,
+  `@deepseek-ai/schemastery: ^3.20.0`, `pnpm.overrides` pin `0.3.0-rc.1`, and
+  the e2e CLI / CI Node use `dsh@0.3.0-rc.1` / `24.22.3`. `zod` stays `4.6.6`.
+- **Unit benches use the 0.3.0 session-data contracts:**
+  `MemorySessionDataService` plus `createLiveSession` / `createUnpublishedSession`
+  from `@deepseek-ai/dsh-agent-loop-testkit` replace the removed
+  `Session.create` / `ctx.sessions.create`; `cordis-plugin-loader` and
+  `cordis-plugin-include` move to `^1.2.0`.
+- **Client externals and the bundle verifier mirror 0.3.0's
+  `PLATFORM_MODULES`** (added `zod` and `@tanstack/react-virtual`).
 
 ## [1.3.0] - 2026-11-19
 
