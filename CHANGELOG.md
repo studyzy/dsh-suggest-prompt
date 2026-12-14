@@ -41,6 +41,18 @@ Rebuilt against `dsh 0.3.0-rc.1`. **This release requires the 0.3.0 line**
   removed from `SlotMap`; its `PropsRuntime<'settings.plugins.tab'>` share is
   now `ScopeStandardProps<'root'>`, which describes both Plugins-page seats.
 
+- **Chinese conversations keep Chinese suggestions.** The Chinese case now uses
+  a fully localized system prompt (instructions and few-shot examples, not just
+  a trailing `Language:` line); `suggestionLanguage` falls back to the recent
+  user-message history when the newest message is a short non-CJK command, and
+  `hasCJK` also covers extension A and the compatibility ideographs.
+
+- **The browser e2e drives 0.3's adaptive directory picker.** 0.3 resolves the
+  native OS chooser on a loopback bind, which Playwright cannot drive; the
+  overlay now appends a test-only trusted host so the in-app browse dialog
+  opens deterministically. Failure diagnostics report the suggestion store,
+  read route, and composer state.
+
 - **The ghost suggestion no longer paints over the composer's attachments row.**
   It was pinned with a fixed `top: calc(10px + 4px)` / `left: 16px` offset, which
   describes only a composer whose editor sits at the card's top edge — the
@@ -73,6 +85,9 @@ Rebuilt against `dsh 0.3.0-rc.1`. **This release requires the 0.3.0 line**
   `plugins.bundle.config` registrations, so a draft staged on any surface is the
   one Save writes. A host that never declares a slot never fires its inject
   callback, so one build serves both slot generations.
+- **Dev tooling bumped** (Playwright 1.66.0, vitest 5.1.2, jsdom 31.2.0,
+  tsdown 0.23.10, simple-icons 16.40.0, and the type packages); `zod` remains
+  pinned to the harness copy.
 
 ## [1.3.0] - 2026-11-19
 
