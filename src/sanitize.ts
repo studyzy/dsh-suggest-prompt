@@ -104,16 +104,23 @@ export function sanitizeSuggestion(text: string, maxChars: number): { readonly t
 }
 
 /**
- * Report whether `text` contains a CJK unified ideograph. CJK text has no
- * spaces, so word counts need this check; it also picks the suggestion
- * language to match the conversation.
+ * Report whether `text` contains a CJK ideograph. CJK text has no spaces, so
+ * word counts need this check; it also picks the suggestion language to match
+ * the conversation.
+ *
+ * Covers the unified ideographs (U+4E00–U+9FFF) plus extension A
+ * (U+3400–U+4DBF) and the CJK compatibility ideographs (U+F900–U+FAFF), so a
+ * name or word drawn only from the rarer blocks still counts as Chinese rather
+ * than being mistaken for a non-CJK message.
  * @param text - inspected text.
- * @returns true when any code point falls in the CJK unified ideographs range.
+ * @returns true when any code point falls in a CJK ideograph range.
  */
 export function hasCJK(text: string): boolean {
   for (const char of text) {
     const code = char.charCodeAt(0)
-    if (code >= 0x4e00 && code <= 0x9fff) return true
+    if ((code >= 0x4e00 && code <= 0x9fff)
+      || (code >= 0x3400 && code <= 0x4dbf)
+      || (code >= 0xf900 && code <= 0xfaff)) return true
   }
   return false
 }

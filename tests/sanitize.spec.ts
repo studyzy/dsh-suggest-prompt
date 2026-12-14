@@ -75,6 +75,11 @@ describe('hasCJK', () => {
     expect(hasCJK('plain english')).toBe(false)
     expect(hasCJK('')).toBe(false)
   })
+
+  it('also recognizes extension A and compatibility ideographs', () => {
+    expect(hasCJK('\u3400')).toBe(true)
+    expect(hasCJK('\uf900')).toBe(true)
+  })
 })
 
 describe('shouldFilterSuggestion', () => {
