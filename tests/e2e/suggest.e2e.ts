@@ -210,6 +210,18 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('suggest-prompt browser e2e (real
       })
       console.error(`--- read route liveness: ${routeProbe}`)
       try {
+        const state = await page.evaluate(() => ({
+          bodyTail: (document.body.innerText ?? '').slice(-1800),
+          composer: document.querySelector('[data-composer-card]')?.outerHTML.slice(0, 900) ?? null,
+          buttons: [...document.querySelectorAll('button')]
+            .map(button => (button.getAttribute('aria-label') ?? button.textContent ?? '').trim())
+            .filter(Boolean).slice(-30),
+        }))
+        console.error(`--- page state ---\n${JSON.stringify(state, null, 2)}`)
+      } catch (error) {
+        console.error(`--- no page state: ${String(error)} ---`)
+      }
+      try {
         const files = readdirSync(storeDir)
         console.error(`--- suggestion store (${files.length} records) ---`)
         for (const file of files) {
