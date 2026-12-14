@@ -67,6 +67,12 @@ Rebuilt against `dsh 0.3.0-rc.1`. **This release requires the 0.3.0 line**
   `cordis-plugin-include` move to `^1.2.0`.
 - **Client externals and the bundle verifier mirror 0.3.0's
   `PLATFORM_MODULES`** (added `zod` and `@tanstack/react-virtual`).
+- **The settings card also registers on `settings.section`.** 0.3 lists one
+  settings section per package by nav id; the new `suggest-prompt` section uses
+  the same shared controller face as the retained `plugins.item` /
+  `plugins.bundle.config` registrations, so a draft staged on any surface is the
+  one Save writes. A host that never declares a slot never fires its inject
+  callback, so one build serves both slot generations.
 
 ## [1.3.0] - 2026-11-19
 

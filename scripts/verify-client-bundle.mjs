@@ -297,18 +297,28 @@ check('composer action has its own id and localized namespace',
   JSON.stringify(actionEntries[0] ? { id: actionEntries[0].id, order: actionEntries[0].order, locale: actionEntries[0].locale } : null))
 check('composer action is a renderable component', typeof actionEntries[0]?.component === 'function')
 
-// --- The two Plugins-page surfaces ----------------------------------------
+// --- The Plugins-page and settings surfaces --------------------------------
 // The configuration form appears on two surfaces because the Plugins page files
 // a profile dependency as a package card as well as an official-plugin card.
 // Missing either one is invisible at build time — the page just shows no form.
 check(
-  'registers the configuration form on both Plugins-page surfaces',
-  seen.slots.includes('plugins.item') && seen.slots.includes('plugins.bundle.config'),
+  'registers the configuration form on every configuration surface',
+  seen.slots.includes('plugins.item') && seen.slots.includes('plugins.bundle.config')
+    && seen.slots.includes('settings.section'),
   seen.slots.join(', '),
 )
 
 const itemEntry = seen.entries.find((entry) => entry.slot === 'plugins.item')
 const bundleEntry = seen.entries.find((entry) => entry.slot === 'plugins.bundle.config')
+const sectionEntry = seen.entries.find((entry) => entry.slot === 'settings.section')
+
+// `dsh >= 0.3` lists one settings section per package by nav id; the two
+// Plugins-page seats remain for older compositions. A host that never declares
+// a slot simply never calls its inject callback, so all three can coexist.
+check('registers the 0.3 settings section', sectionEntry !== undefined)
+check('settings section is addressed by the entry id', sectionEntry?.id === ENTRY_ID, String(sectionEntry?.id))
+check('settings section keeps order 30', sectionEntry?.order === 30, String(sectionEntry?.order))
+check('settings section carries the card locale namespace', sectionEntry?.locale === NS, String(sectionEntry?.locale))
 
 check('registers the official-plugin card', itemEntry !== undefined)
 check(
@@ -351,12 +361,13 @@ check(
 // itself would fail always.
 const itemFace = itemEntry?.inject?.()
 const bundleFace = bundleEntry?.inject?.()
+const sectionFace = sectionEntry?.inject?.()
 check(
-  'shares one controller face across both surfaces',
-  itemFace !== undefined && itemFace === bundleFace,
-  itemFace === undefined || bundleFace === undefined
+  'shares one controller face across all configuration surfaces',
+  itemFace !== undefined && itemFace === bundleFace && itemFace === sectionFace,
+  itemFace === undefined || bundleFace === undefined || sectionFace === undefined
     ? 'a surface did not register, so there is no face to compare'
-    : itemFace === bundleFace ? 'same object' : 'DIFFERENT objects',
+    : itemFace === bundleFace && itemFace === sectionFace ? 'same object' : 'DIFFERENT objects',
 )
 
 report()
