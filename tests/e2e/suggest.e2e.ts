@@ -201,6 +201,14 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('suggest-prompt browser e2e (real
       // no ghost means the overlay/poll path; no record means the auxiliary
       // call or its config never landed.
       const storeDir = join(home, 'storages', 'suggest_prompt', 'sessions')
+      const routeProbe = await page.evaluate(async () => {
+        const response = await fetch('/api/suggest-prompt', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId: 'route-probe' }),
+        })
+        return `${response.status} ${await response.text()}`
+      })
+      console.error(`--- read route liveness: ${routeProbe}`)
       try {
         const files = readdirSync(storeDir)
         console.error(`--- suggestion store (${files.length} records) ---`)

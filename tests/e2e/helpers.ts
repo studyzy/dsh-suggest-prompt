@@ -266,7 +266,12 @@ export async function saveFailureShot(page: Page, name: string): Promise<void> {
       const dialogs = [...document.querySelectorAll('[role="dialog"],[role="menu"]')].map(describe)
       const buttons = [...document.querySelectorAll('button[aria-haspopup]')].map(describe)
       const textareas = [...document.querySelectorAll('textarea')].map(describe)
-      return { dialogs, buttons, textareas }
+      const composer = document.querySelector('[data-composer-card]')
+      return {
+        dialogs, buttons, textareas,
+        composer: composer === null ? null : composer.outerHTML.slice(0, 1200),
+        bodyTextTail: (document.body.innerText ?? '').slice(-2000),
+      }
     })
     await import('node:fs/promises').then(fs =>
       fs.writeFile(`${dir}/${name}.json`, JSON.stringify(info, null, 2)))
