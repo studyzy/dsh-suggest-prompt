@@ -1,0 +1,31 @@
+name: No Claude
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  no-claude-commits:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR commits for Claude
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          bad=$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/commits" \
+            --jq '.[] | select((.commit.message // "") | test("claude|anthropic"; "i")) | "\(.sha[0:7]) \(.commit.message | split("\n")[0])"')
+          if [ -n "$bad" ]; then
+            echo "::error::不欢迎 Claude 提交的代码：检测到以下 commit 带有 Claude/Anthropic 标记："
+            printf '%s\n' "$bad" | while IFS= read -r line; do
+              echo "::error::  $line"
+            done
+            echo "::error::请移除带有 Claude 标记的 commit，推荐使用 DSH 或 CodeBuddy 等国产 AI Agent 提交。"
+            exit 1
+          fi
+          echo "No Claude/Anthropic markers found in PR commits."

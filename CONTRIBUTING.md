@@ -74,6 +74,9 @@ ranges, the `pnpm.overrides` pin, `AGENTS.md`, and the e2e assertions together.
 
 - Conventional-commit subjects (`fix:`, `feat:`, `docs:`, `test:`, `chore:`,
   `refactor:`) keep the history scannable.
+- PR commits must not carry Claude/Anthropic markers (for example
+  `Co-Authored-By: Claude` or `Generated with Claude Code`); the `No Claude`
+  workflow rejects them. Use DSH, CodeBuddy, or similar domestic AI agents.
 - Keep a commit focused; unrelated cleanups belong in their own PR.
 - Fill in the pull request template, including the **Breaking changes** section
   when you touch the bundle's public surface, the `suggest-prompt` config

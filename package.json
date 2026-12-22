@@ -48,7 +48,7 @@
       "patch": "./cordis.patch.yml"
     }
   },
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "prepare": "pnpm build",
     "build": "rm -rf lib && tsc -b tsconfig.json --force && tsdown",

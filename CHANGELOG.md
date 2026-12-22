@@ -8,6 +8,20 @@ Because this plugin is built against a specific `dsh` release and the harness
 changes internal contracts between releases, each entry names the harness
 version it targets.
 
+## [Unreleased]
+
+### Added
+
+- **PRs with Claude-generated commits fail CI.** A `No Claude` workflow scans PR
+  commit messages for `Claude`/`Anthropic` markers and fails with a message
+  explaining the policy and recommending DSH or CodeBuddy.
+
+### Changed
+
+- **The license is now MIT + NO CLAUDE (MITNC-1.0).** It keeps the MIT-style
+  grant for everyone except Anthropic, PBC and its affiliates, and is a
+  source-available rather than OSI-approved license.
+
 ## [1.4.0] - 2026-12-14
 
 Rebuilt against `dsh 0.3.0-rc.1`. **This release requires the 0.3.0 line**
