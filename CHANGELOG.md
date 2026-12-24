@@ -36,6 +36,13 @@ Rebuilt against `dsh 0.4.0-alpha.1`. **This release requires the 0.4.0 line**
   grant for everyone except Anthropic, PBC and its affiliates, and is a
   source-available rather than OSI-approved license.
 
+## [1.5.1] - 2026-12-24
+
+### Added
+
+- `Publish` GitHub Actions workflow: pushing a `v*` tag runs typecheck, tests,
+  build and client verification, then publishes the package to npm.
+
 ## [1.4.0] - 2026-12-14
 
 Rebuilt against `dsh 0.3.0-rc.1`. **This release requires the 0.3.0 line**
