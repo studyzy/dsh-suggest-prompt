@@ -10,6 +10,11 @@ version it targets.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-24
+
+Rebuilt against `dsh 0.4.0-alpha.1`. **This release requires the 0.4.0 line**
+(`engines.dsh: ^0.4.0-alpha.1`); 0.3.x hosts refuse it.
+
 ### Added
 
 - **PRs with Claude-generated commits fail CI.** A `No Claude` workflow scans PR
@@ -18,6 +23,15 @@ version it targets.
 
 ### Changed
 
+- **Version requirements and dependencies move to 0.4.0-alpha.1:**
+  `@deepseek-ai/dsh-*: >=0.4.0-alpha.1 <0.5.0`, `@deepseek-ai/cordis:
+  ~4.2.2-alpha.3`, `@deepseek-ai/schemastery: ^3.20.2-alpha.3`, and the
+  `pnpm.overrides` pin to `0.4.0-alpha.1`. `zod` stays `4.6.6`.
+- The 0.4.0 upgrade guides rename or remove no surface this plugin uses:
+  the settings slots (`settings.section`, `plugins.item`,
+  `plugins.bundle.config`), the `session/event` listener, both
+  `sessionProjections.register` units, `connection.fetch.register`, `ctx.llm`
+  and the client slot contracts keep their contracts.
 - **The license is now MIT + NO CLAUDE (MITNC-1.0).** It keeps the MIT-style
   grant for everyone except Anthropic, PBC and its affiliates, and is a
   source-available rather than OSI-approved license.

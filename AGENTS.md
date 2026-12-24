@@ -15,10 +15,10 @@ This repo is the **authoritative source of record** for one bundle package `@stu
 
 ## Commands
 
-Requires Node `^24.22.3 || >=26.13.1` — the floor dsh 0.3.0-rc.1 declares in `engines.node` (`apps/cli`), with one 24.x line in dsh's CI. A development install also needs `^24.15.0` for jsdom 31's engines; CI pins `24.22.3`. Requires `pnpm`. Run everything from the repo root (single package, no workspace fan-out).
+Requires Node `^24.22.3 || >=26.13.1` — the floor dsh 0.4.0-alpha.1 declares in `engines.node` (`apps/cli`), with one 24.x line in dsh's CI. A development install also needs `^24.15.0` for jsdom 31's engines; CI pins `24.22.3`. Requires `pnpm`. Run everything from the repo root (single package, no workspace fan-out).
 
 ```sh
-pnpm install        # uses pnpm.overrides mapping 3 unpublished @deepseek-ai packages to local empty stubs/ (and pinning @deepseek-ai/dsh-* to 0.3.0-rc.1)
+pnpm install        # uses pnpm.overrides mapping 3 unpublished @deepseek-ai packages to local empty stubs/ (and pinning @deepseek-ai/dsh-* to 0.4.0-alpha.1)
 pnpm build          # wipes lib, then `tsc -b tsconfig.json --force && tsdown`: host ESM (lib/index.js) + browser bundle (lib/client.js). --force is required: with lib gone, an incremental tsc would consider the project up to date and emit nothing.
 pnpm typecheck      # tsc --noEmit
 pnpm test           # vitest run — the unit lane
@@ -39,7 +39,7 @@ Two test lanes with separate Vitest configs:
 - **E2E lane** (`vitest.e2e.config.ts`, `pnpm test:e2e` / `pnpm test:e2e:local`): `tests/e2e/**/*.e2e.ts` only. Spawns a **real** `dsh web` and drives the WebUI with Playwright; requires `DEEPSEEK_API_KEY` (suite is `skipIf`-gated on it).
   - `tests/e2e/suggest.e2e.ts` (CI lane): isolated `$DSH_HOME` in a tmpdir — never touches the real `~/.dsh`. Installs the bundle via `dsh plugin --profile web add`, walks the first-run onboarding to store the key, connects a workspace, sets the model on the 建议提示词 card, then asserts the ghost suggestion appears, the native placeholder is hidden (no double ghost text), and Tab adopts the suggestion. Failure evidence (screenshot + page-state JSON) is saved under `.artifacts/`.
   - `tests/e2e/suggest-local.e2e.ts` (local lane): runs against the developer's **real** `~/.dsh` and writes to the real `~/.dsh/settings.yaml` (an intentional side effect); assumes dsh is globally installed and already configured. Headful on macOS.
-- In CI, the `build` job (typecheck → test → build → `verify:client` → stale-output check on Node 24.22.3) is the **gate**; the e2e job is `continue-on-error` (needs the live model + secret) and is a signal only, pinned to `dsh@0.3.0-rc.1` rather than the floating `@next` tag. CI installs with `--ignore-scripts` because the root `prepare` script runs `pnpm build`.
+- In CI, the `build` job (typecheck → test → build → `verify:client` → stale-output check on Node 24.22.3) is the **gate**; the e2e job is `continue-on-error` (needs the live model + secret) and is a signal only, pinned to `dsh@0.4.0-alpha.1` rather than the floating `@next` tag. CI installs with `--ignore-scripts` because the root `prepare` script runs `pnpm build`.
 
 ## Architecture
 
@@ -77,9 +77,9 @@ One file per responsibility:
 - `settings-locales.ts` — `zh`/`en` locale dictionaries for the card.
 - `SettingsCard.tsx` — the React settings card UI. The **same component is rendered by three surfaces** through the two slot registrations: `plugins.item` with `view: 'summary'` (the one-line description on the card, resolved from the `description` locale key), `plugins.item` with `view: 'page'` (the form inside the card's detail page), and `plugins.bundle.config` with `view: 'page'` (the form on the package detail page). It must branch on `view` — and because the `summary` branch would otherwise change the hook count between renders (React throws on "Rendered fewer hooks than expected"), summary is a separate hook-free component rather than an early return before the existing hooks.
 
-### Version-critical contracts (`dsh >= 0.3.0-rc.1`)
+### Version-critical contracts (`dsh >= 0.4.0-alpha.1`)
 
-These are the seams that broke on the 0.1.1 → 0.2.0 and 0.2.2 → 0.3.0 upgrades; keep them in sync when the harness advances:
+These are the seams that broke on the 0.1.1 → 0.2.0, 0.2.2 → 0.3.0 and 0.3.x → 0.4.0 upgrades; keep them in sync when the harness advances:
 
 - **`deriveEventMessage` comes from `@deepseek-ai/dsh-session` root.** `0.2.3-alpha.3` split Session into a library (`dsh-session`) and a plugin (`dsh-session-store`) and removed the `/surface` outlet; importing `@deepseek-ai/dsh-session/surface` dies at Loader time with `ERR_PACKAGE_PATH_NOT_EXPORTED`, which rolls back the whole host row AND drops its browser half from the client boot graph (`client-modules` only scans rows with a fiber). Test benches mount `MemorySessionDataService` before `SessionProjectionRegistry`, and use `createLiveSession` / `createUnpublishedSession` from `@deepseek-ai/dsh-agent-loop-testkit` in place of the removed `Session.create` / `ctx.sessions.create`.
 
@@ -91,7 +91,7 @@ These are the seams that broke on the 0.1.1 → 0.2.0 and 0.2.2 → 0.3.0 upgrad
   - A field reaches that page **only if it is marked `volatile()`** (`@deepseek-ai/schemastery >= 3.18.3`). An entry with no volatile field is omitted from `settings.describe` entirely, so the client card mounts and then renders nothing — a silent failure with no error anywhere. Only genuinely user-editable preferences should be volatile; composition bounds stay plain so they do not become form fields.
   - A volatile field is handed to the plugin as a live **reference** (`{ get(), set() }`), not the value itself. `resolveSuggestPromptConfig` unwraps every field at the config boundary (`unwrapVolatileFields`); reading one as a plain value yields `[object Object]` or fails validation. This is also why `Config` is declared separately from its schema — `volatile()` brands its output type, which would otherwise leak into every consumer of the runtime policy type.
 - **Projections**: `init(header, inheritedEventCount)`, `wire` fields are `readonly`, `stateVersion` must be a non-negative integer. `register()` returns `Promise<ProjectionHandle<S>>` and `handle.stateOf(session)` is the read face used in place of session-history scans — the registry-level `ctx.sessionProjections.stateOf(session, key)` is deprecated in `0.2.2` and types as `unknown`. Both host-only units are therefore registered (awaited) at the top of the plugin body, which makes `applyWithProjections` async: routes and the `turn/end` listener are wired a few microtasks after `ctx.plugin` resolves.
-- **`zod` is pinned to the harness's own version, not to the newest release.** The plugin builds zod schemas and hands them to harness APIs (`domainTable()` in `src/records.ts`, `stateSchema` of both `sessionProjections.register()` calls), whose types take the harness's `ZodType` — imported from the copy the harness declares (exactly `4.6.6` in `dsh 0.3.0-rc.1`). A different pin installs a second zod and the two `ZodType` types are nominally distinct, so `pnpm typecheck` fails at every boundary (`ZodType<…, zod@A> is not assignable to ZodType<…, zod@B>`, plus a cascading `TS2589`). This is why dependabot ignores `zod`: `4.6.6 → 4.6.7` (PR #21) broke the gate with nothing but a version bump. Move `dependencies.zod` only together with the harness; `tests/package-manifest.spec.ts` asserts the two are equal, and `pnpm-lock.yaml` must keep a single `zod@` snapshot.
+- **`zod` is pinned to the harness's own version, not to the newest release.** The plugin builds zod schemas and hands them to harness APIs (`domainTable()` in `src/records.ts`, `stateSchema` of both `sessionProjections.register()` calls), whose types take the harness's `ZodType` — imported from the copy the harness declares (exactly `4.6.6` in `dsh 0.4.0-alpha.1`). A different pin installs a second zod and the two `ZodType` types are nominally distinct, so `pnpm typecheck` fails at every boundary (`ZodType<…, zod@A> is not assignable to ZodType<…, zod@B>`, plus a cascading `TS2589`). This is why dependabot ignores `zod`: `4.6.6 → 4.6.7` (PR #21) broke the gate with nothing but a version bump. Move `dependencies.zod` only together with the harness; `tests/package-manifest.spec.ts` asserts the two are equal, and `pnpm-lock.yaml` must keep a single `zod@` snapshot.
 
 ### Key invariants / behavioral rules
 

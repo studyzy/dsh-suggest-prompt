@@ -1,7 +1,7 @@
 {
   "name": "@studyzy/dsh-suggest-prompt",
   "description": "为 DeepSeek Harness 开发的「建议提示词」插件：单个 bundle 集成了宿主生成插件与 Web 输入框幽灵文字界面。每个 agent 回合完成后，通过一次有界的辅助 LLM 调用生成一条建议的下一条提示词，存入插件自己的 storage domain，并经 /api 网关上的插件路由提供给浏览器；Web 端把它渲染为输入框内的幽灵占位文字，通过可配置的快捷键（默认 Tab）采纳进草稿。会话日志零写入。",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publishConfig": {
     "access": "public"
   },
@@ -13,7 +13,7 @@
   "packageManager": "pnpm@9.15.0",
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.3.0-rc.1"
+    "dsh": "^0.4.0-alpha.1"
   },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -60,48 +60,48 @@
     "test:e2e:local": "vitest run -c vitest.e2e.config.ts tests/e2e/suggest-local.e2e.ts"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-client-connection": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-client-locale": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-client-store": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-client-ui-conversation": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-client-ui-settings": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-session": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-session-projection": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-storage-domain": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-timeout": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-util-values": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/cordis": "~4.2.2-alpha.3",
+    "@deepseek-ai/dsh-client-connection": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-client-locale": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-client-store": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-client-ui-conversation": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-llm": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-session": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-session-projection": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-storage-domain": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-timeout": ">=0.4.0-alpha.1 <0.5.0",
+    "@deepseek-ai/dsh-util-values": ">=0.4.0-alpha.1 <0.5.0",
     "react": "^19.3.0"
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "^3.20.0",
+    "@deepseek-ai/schemastery": "^3.20.2-alpha.3",
     "zod": "4.6.6"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/cordis-plugin-include": "^1.2.0",
-    "@deepseek-ai/cordis-plugin-loader": "^1.2.0",
-    "@deepseek-ai/dsh-agent-loop-testkit": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-locale": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-store": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-test-runtime": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-conversation": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-dockkit": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-settings": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm-deepseek": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session-store": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-timeout": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-util-values": "0.3.0-rc.1",
+    "@deepseek-ai/cordis": "~4.2.2-alpha.3",
+    "@deepseek-ai/cordis-plugin-include": "^1.2.2-alpha.3",
+    "@deepseek-ai/cordis-plugin-loader": "^1.2.2-alpha.3",
+    "@deepseek-ai/dsh-agent-loop-testkit": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-locale": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-store": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-test-runtime": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-conversation": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-dockkit": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-settings": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-llm": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-llm-deepseek": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session-projection": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-session-store": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-timeout": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-util-values": "0.4.0-alpha.1",
     "@playwright/test": "1.66.0",
     "@testing-library/react": "^16.1.0",
     "@types/node": "^26.6.4",
@@ -115,17 +115,17 @@
     "tsdown": "^0.23.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3",
-    "@deepseek-ai/dsh-client-connection": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.1"
+    "@deepseek-ai/dsh-client-connection": "0.4.0-alpha.1",
+    "@deepseek-ai/dsh-storage-domain": "0.4.0-alpha.1"
   },
   "pnpm": {
     "overrides": {
       "@deepseek-ai/dsh-compact": "file:./stubs/dsh-compact",
       "@deepseek-ai/dsh-type-meta": "file:./stubs/dsh-type-meta",
       "@deepseek-ai/dsh-environment": "file:./stubs/dsh-environment",
-      "@deepseek-ai/dsh-*": "0.3.0-rc.1",
-      "@deepseek-ai/dsh-scope": "0.3.0-rc.1",
-      "@deepseek-ai/dsh-storage": "0.3.0-rc.1"
+      "@deepseek-ai/dsh-*": "0.4.0-alpha.1",
+      "@deepseek-ai/dsh-scope": "0.4.0-alpha.1",
+      "@deepseek-ai/dsh-storage": "0.4.0-alpha.1"
     }
   }
 }

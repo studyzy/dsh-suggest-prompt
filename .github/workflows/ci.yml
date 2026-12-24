@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # dsh 0.3.0-rc.1 declares `engines.node: "^24.22.3 || >=26.13.1"`,
+        # dsh 0.4.0-alpha.1 declares `engines.node: "^24.22.3 || >=26.13.1"`,
         # and jsdom 31 requires ^24.15.0, so the 24.x patch floor is dsh's.
         node: ['24.22.3']
     steps:
@@ -96,7 +96,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          # Same floor as `engines.node`; dsh 0.3.0-rc.1 requires
+          # Same floor as `engines.node`; dsh 0.4.0-alpha.1 requires
           # ^24.22.3 || >=26.13.1 and jsdom 31 requires ^24.15.0.
           node-version: '24.22.3'
           cache: pnpm
@@ -128,7 +128,7 @@ jobs:
       # to publish that day. Bump this together with `engines.node` and the
       # `@deepseek-ai/dsh-*` peer range in package.json.
       - name: Install dsh
-        run: npm i -g @deepseek-ai/dsh@0.3.0-rc.1
+        run: npm i -g @deepseek-ai/dsh@0.4.0-alpha.1
 
       - name: Install Playwright browser
         run: pnpm exec playwright install --with-deps chromium
